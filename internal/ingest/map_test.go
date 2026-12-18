@@ -40,3 +40,28 @@ func TestMapPanelShowsAccuracyBatteryAndLastSeen(t *testing.T) {
 		t.Fatal("panel still carries its own hardcoded offline threshold")
 	}
 }
+
+// A bundled tile set only covers the city it was cut from, so the page must point at global
+// sources and must say something when they fail instead of leaving a blank dark canvas.
+func TestMapPanelUsesGlobalBasemapsAndExplainsFailure(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	page := rec.Body.String()
+
+	for _, want := range []string{
+		"tile.openstreetmap.org",  // primary: global raster
+		"server.arcgisonline.com", // fallback: global imagery
+		`id="basemap"`,            // where the failure is said out loud
+		"cdn.jsdelivr.net",        // second CDN for the map library
+		"#e8e6e1",                 // light canvas, not the dark page colour
+		"تعذّر تحميل خريطة الأساس", // the sentence when no basemap works
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("panel is missing %q", want)
+		}
+	}
+}
