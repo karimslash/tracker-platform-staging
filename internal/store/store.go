@@ -26,6 +26,9 @@ type Store interface {
 	SaveEvent(ctx context.Context, e Event) error
 	Counts() (positions int64, events int64)
 	Recent(limit int) []protocol.Position
+	// LastSeen reports when each device last delivered a position. The offline rule is
+	// "no report within the window", so this is the only fact it needs.
+	LastSeen() map[string]time.Time
 	Close() error
 }
 
@@ -37,6 +40,7 @@ type fileStore struct {
 	events    int64
 	ring      []protocol.Position
 	ringSize  int
+	lastSeen  map[string]time.Time
 }
 
 // OpenFile opens an append-only store. Each line is one JSON record, so a crash loses
@@ -53,7 +57,7 @@ func OpenFile(dir string, ringSize int) (Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &fileStore{posFile: pf, evFile: ef, ringSize: ringSize}, nil
+	return &fileStore{posFile: pf, evFile: ef, ringSize: ringSize, lastSeen: map[string]time.Time{}}, nil
 }
 
 func (s *fileStore) SavePosition(_ context.Context, p protocol.Position, d protocol.Device) error {
@@ -72,6 +76,7 @@ func (s *fileStore) SavePosition(_ context.Context, p protocol.Position, d proto
 		return err
 	}
 	s.positions++
+	s.lastSeen[p.DeviceID] = time.Unix(p.Timestamp, 0).UTC()
 	s.ring = append(s.ring, p)
 	if len(s.ring) > s.ringSize {
 		s.ring = s.ring[len(s.ring)-s.ringSize:]
@@ -110,6 +115,16 @@ func (s *fileStore) Recent(limit int) []protocol.Position {
 	return out
 }
 
+func (s *fileStore) LastSeen() map[string]time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]time.Time, len(s.lastSeen))
+	for k, v := range s.lastSeen {
+		out[k] = v
+	}
+	return out
+}
+
 func (s *fileStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,12 +141,17 @@ type Memory struct {
 	mu        sync.Mutex
 	Positions []protocol.Position
 	Events    []Event
+	seen      map[string]time.Time
 }
 
 func (m *Memory) SavePosition(_ context.Context, p protocol.Position, _ protocol.Device) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.Positions = append(m.Positions, p)
+	if m.seen == nil {
+		m.seen = map[string]time.Time{}
+	}
+	m.seen[p.DeviceID] = time.Unix(p.Timestamp, 0).UTC()
 	return nil
 }
 
@@ -155,6 +175,16 @@ func (m *Memory) Recent(limit int) []protocol.Position {
 		limit = len(m.Positions)
 	}
 	return append([]protocol.Position(nil), m.Positions[len(m.Positions)-limit:]...)
+}
+
+func (m *Memory) LastSeen() map[string]time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]time.Time, len(m.seen))
+	for k, v := range m.seen {
+		out[k] = v
+	}
+	return out
 }
 
 func (m *Memory) Close() error { return nil }

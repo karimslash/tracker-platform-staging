@@ -28,6 +28,7 @@ func TestPostgresRoundTrip(t *testing.T) {
 	p := protocol.Position{
 		Protocol: "osmand", DeviceID: "karim-phone", Lat: 26.4207, Lon: 50.0888,
 		SpeedKmh: 18.52, Course: 90, Valid: true, Timestamp: now.Unix(), Raw: []byte("test"),
+		AccuracyM: 7.5, Battery: 64,
 	}
 	before, _ := st.Counts()
 	if err := st.SavePosition(ctx, p, device); err != nil {
@@ -45,6 +46,9 @@ func TestPostgresRoundTrip(t *testing.T) {
 	got := recent[0]
 	if got.Lat != p.Lat || got.Lon != p.Lon {
 		t.Fatalf("read back %v,%v want %v,%v", got.Lat, got.Lon, p.Lat, p.Lon)
+	}
+	if got.AccuracyM != p.AccuracyM || got.Battery != p.Battery {
+		t.Fatalf("accuracy/battery read back %v/%v, want %v/%v", got.AccuracyM, got.Battery, p.AccuracyM, p.Battery)
 	}
 	if got.Timestamp != p.Timestamp {
 		t.Fatalf("timestamp %d want %d", got.Timestamp, p.Timestamp)

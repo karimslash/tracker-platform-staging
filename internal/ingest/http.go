@@ -25,6 +25,9 @@ type Server struct {
 	Log   *slog.Logger
 	Token string // bearer token for read endpoints; empty means reads are closed
 	Now   func() time.Time
+	// OfflineAfter is how long a device may stay silent before it is called offline.
+	// Zero means the default: five minutes, which is several missed reports for a phone.
+	OfflineAfter time.Duration
 
 	mu      sync.Mutex
 	windows map[string]*window
@@ -96,10 +99,14 @@ func (s *Server) Handler() http.Handler {
 	if s.Now == nil {
 		s.Now = time.Now
 	}
+	if s.OfflineAfter == 0 {
+		s.OfflineAfter = 5 * time.Minute
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.health)
 	mux.HandleFunc("/api/ingest/osmand", s.osmand)
 	mux.HandleFunc("/api/positions/latest", s.latest)
+	mux.HandleFunc("/api/devices/status", s.deviceStatus)
 	mux.HandleFunc("/map", s.mapPage)
 	mux.HandleFunc("/", s.page)
 	return mux
@@ -162,6 +169,8 @@ func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
 		Lon:       reading.Lon,
 		SpeedKmh:  reading.SpeedKmh,
 		Course:    reading.Course,
+		AccuracyM: reading.Accuracy,
+		Battery:   reading.Battery,
 		Valid:     true,
 		Timestamp: reading.Timestamp,
 		Raw:       []byte(r.URL.RawQuery),
@@ -202,6 +211,48 @@ func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 		positions = kept
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"positions": positions})
+}
+
+// deviceStatus answers the offline question directly: for each registered device, when
+// it last reported, how long ago that was, and whether that counts as online.
+func (s *Server) deviceStatus(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !s.allow(clientIP(r), 60, s.Now()) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
+	seen := s.Store.LastSeen()
+	now := s.Now().UTC()
+	type row struct {
+		Device     string `json:"device"`
+		Plate      string `json:"plate"`
+		LastSeen   string `json:"last_seen,omitempty"`
+		AgeSeconds int64  `json:"age_seconds"`
+		Online     bool   `json:"online"`
+	}
+	out := make([]row, 0, 8)
+	for _, d := range s.Reg.All() {
+		ref := d.ID
+		if ref == "" {
+			ref = d.IMEI
+		}
+		e := row{Device: ref, Plate: d.Plate}
+		if at, ok := seen[ref]; ok {
+			e.LastSeen = at.UTC().Format(time.RFC3339)
+			e.AgeSeconds = int64(now.Sub(at).Seconds())
+			e.Online = now.Sub(at) <= s.OfflineAfter
+		} else {
+			e.AgeSeconds = -1 // never reported
+		}
+		out = append(out, e)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"offline_after_seconds": int64(s.OfflineAfter.Seconds()),
+		"devices":               out,
+	})
 }
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>

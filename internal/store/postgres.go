@@ -53,16 +53,18 @@ func OpenPostgres(ctx context.Context, dsn string) (Store, error) {
 }
 
 func (s *pgStore) SavePosition(ctx context.Context, p protocol.Position, d protocol.Device) error {
-	ref := d.IMEI
+	// device_ref is the name the client calls itself, so every store keys LastSeen the
+	// same way; device_imei keeps the hardware identity beside it.
+	ref := p.DeviceID
 	if ref == "" {
-		ref = p.DeviceID
+		ref = d.IMEI
 	}
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO positions (device_imei, device_ref, protocol, lat, lon, speed_kmh, course,
-		                       sats, valid, ignition, device_ts, raw)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		ref, p.DeviceID, p.Protocol, p.Lat, p.Lon, p.SpeedKmh, p.Course,
-		p.Sats, p.Valid, p.Ignition, time.Unix(p.Timestamp, 0).UTC(), p.Raw)
+		                       sats, accuracy_m, battery, valid, ignition, device_ts, raw)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+		d.IMEI, ref, p.Protocol, p.Lat, p.Lon, p.SpeedKmh, p.Course,
+		p.Sats, p.AccuracyM, p.Battery, p.Valid, p.Ignition, time.Unix(p.Timestamp, 0).UTC(), p.Raw)
 	if err != nil {
 		return fmt.Errorf("postgres: save position: %w", err)
 	}
@@ -98,8 +100,8 @@ func (s *pgStore) Recent(limit int) []protocol.Position {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT protocol, device_ref, lat, lon, speed_kmh, course, sats, valid, ignition,
-		       extract(epoch FROM device_ts)::bigint
+		SELECT protocol, device_ref, lat, lon, speed_kmh, course, sats, accuracy_m, battery,
+		       valid, ignition, extract(epoch FROM device_ts)::bigint
 		FROM positions ORDER BY received_at DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil
@@ -109,10 +111,32 @@ func (s *pgStore) Recent(limit int) []protocol.Position {
 	for rows.Next() {
 		var p protocol.Position
 		if err := rows.Scan(&p.Protocol, &p.DeviceID, &p.Lat, &p.Lon, &p.SpeedKmh, &p.Course,
-			&p.Sats, &p.Valid, &p.Ignition, &p.Timestamp); err != nil {
+			&p.Sats, &p.AccuracyM, &p.Battery, &p.Valid, &p.Ignition, &p.Timestamp); err != nil {
 			return nil
 		}
 		out = append(out, p)
+	}
+	return out
+}
+
+// LastSeen reads the newest received_at per device from the database, so the offline
+// rule survives a restart and covers devices that have not reported since the last boot.
+func (s *pgStore) LastSeen() map[string]time.Time {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `SELECT device_ref, max(received_at) FROM positions GROUP BY device_ref`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := map[string]time.Time{}
+	for rows.Next() {
+		var ref string
+		var at time.Time
+		if err := rows.Scan(&ref, &at); err != nil {
+			return out
+		}
+		out[ref] = at.UTC()
 	}
 	return out
 }

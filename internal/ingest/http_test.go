@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -161,5 +162,70 @@ func TestPageHidesPositionsWithoutToken(t *testing.T) {
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/?token=secret-token", nil))
 	if !strings.Contains(rec.Body.String(), "26.4") {
 		t.Fatal("page did not show the position with a token")
+	}
+}
+
+func TestOsmandStoresAccuracyAndBattery(t *testing.T) {
+	s, mem := newTestServer(t)
+	rec := httptest.NewRecorder()
+	form := url.Values{"id": {"karim-phone"}, "lat": {"26.42"}, "lon": {"50.08"},
+		"accuracy": {"7.5"}, "batt": {"64"}}
+	req := httptest.NewRequest(http.MethodPost, "/api/ingest/osmand", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(mem.Positions) != 1 {
+		t.Fatalf("stored = %d", len(mem.Positions))
+	}
+	if mem.Positions[0].AccuracyM != 7.5 || mem.Positions[0].Battery != 64 {
+		t.Fatalf("accuracy/battery = %v/%v, want 7.5/64", mem.Positions[0].AccuracyM, mem.Positions[0].Battery)
+	}
+}
+
+func TestDeviceStatusOfflineRule(t *testing.T) {
+	s, mem := newTestServer(t) // clock is fixed at 2026-12-18 14:00:00 UTC
+	now := s.Now()
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 26.4, Lon: 50.0,
+		Timestamp: now.Add(-1 * time.Minute).Unix()}, protocol.Device{})
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "other", Lat: 26.4, Lon: 50.0,
+		Timestamp: now.Add(-30 * time.Minute).Unix()}, protocol.Device{})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/devices/status?token=secret-token", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	var body struct {
+		OfflineAfter int64 `json:"offline_after_seconds"`
+		Devices      []struct {
+			Device   string `json:"device"`
+			AgeSecs  int64  `json:"age_seconds"`
+			Online   bool   `json:"online"`
+			LastSeen string `json:"last_seen"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if body.OfflineAfter != 300 {
+		t.Fatalf("offline_after_seconds = %d, want 300", body.OfflineAfter)
+	}
+	got := map[string]bool{}
+	for _, d := range body.Devices {
+		got[d.Device] = d.Online
+	}
+	if !got["karim-phone"] {
+		t.Fatal("a device that reported a minute ago is not online")
+	}
+	if online, ok := got["other"]; ok && online {
+		t.Fatal("a device silent for thirty minutes is reported online")
+	}
+
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/devices/status", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no token status = %d, want 401", rec.Code)
 	}
 }

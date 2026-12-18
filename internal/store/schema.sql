@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS positions (
     speed_kmh   double precision NOT NULL DEFAULT 0,
     course      double precision NOT NULL DEFAULT 0,
     sats        integer NOT NULL DEFAULT 0,
+    accuracy_m  double precision NOT NULL DEFAULT 0,
+    battery     double precision NOT NULL DEFAULT 0,
     valid       boolean NOT NULL DEFAULT true,
     ignition    boolean NOT NULL DEFAULT false,
     device_ts   timestamptz NOT NULL,
@@ -38,3 +40,8 @@ CREATE TABLE IF NOT EXISTS events (
     device_ref  text NOT NULL DEFAULT '',
     detail      text NOT NULL DEFAULT ''
 );
+
+-- Columns added after the first deployment. IF NOT EXISTS keeps this file runnable on
+-- every boot, on an empty database and on one that already has data.
+ALTER TABLE positions ADD COLUMN IF NOT EXISTS accuracy_m double precision NOT NULL DEFAULT 0;
+ALTER TABLE positions ADD COLUMN IF NOT EXISTS battery double precision NOT NULL DEFAULT 0;

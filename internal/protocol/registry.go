@@ -49,6 +49,26 @@ func (r *Registry) Get(imei string) (Device, bool) {
 	return d, ok
 }
 
+// All lists each device once, keyed by IMEI, for endpoints that report on every device.
+func (r *Registry) All() []Device {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	seen := map[string]bool{}
+	out := make([]Device, 0, len(r.devices))
+	for _, d := range r.devices {
+		key := d.IMEI
+		if key == "" {
+			key = d.ID
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, d)
+	}
+	return out
+}
+
 func (r *Registry) Len() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()

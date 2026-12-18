@@ -41,6 +41,8 @@ type Position struct {
 	SpeedKmh  float64
 	Course    float64
 	Sats      int
+	AccuracyM float64 // horizontal accuracy in metres when the device reports it
+	Battery   float64 // battery percent when the device reports it
 	Valid     bool
 	Ignition  bool
 	Timestamp int64
