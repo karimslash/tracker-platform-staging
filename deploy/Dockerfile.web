@@ -13,6 +13,10 @@ RUN adduser -D -u 10001 tracker
 WORKDIR /app
 COPY --from=build /out/server /app/server
 COPY deploy/devices.json /app/deploy/devices.json
+# The store writes here when no database is configured. Create it before dropping
+# privileges: a non-root process cannot mkdir inside a root-owned /app, which is
+# exactly how the first deployment failed.
+RUN mkdir -p /app/data && chown -R tracker:tracker /app
 USER 10001
 ENV PORT=8080
 EXPOSE 8080
