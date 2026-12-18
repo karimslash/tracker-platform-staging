@@ -93,9 +93,9 @@ function drawOnMap(mine, latest) {
   if (!map) return;
   const coords = [latest.Lon, latest.Lat];
   if (!marker) {
-    const el = document.createElement("div");
-    el.className = "dot";
-    marker = new maplibregl.Marker({ element: el }).setLngLat(coords).addTo(map);
+    // Default marker: the custom-element path depends on the style being ready, the
+    // built-in one does not. A visible dot beats a styled one.
+    marker = new maplibregl.Marker({ color: "#0ea5e9" }).setLngLat(coords).addTo(map);
     map.jumpTo({ center: coords, zoom: 15 });
   } else {
     marker.setLngLat(coords);
@@ -133,7 +133,9 @@ async function tick() {
     try {
       drawOnMap(mine, latest);
     } catch (e) {
+      setState("تعذّر رسم النقطة: " + (e && e.message ? e.message : "خطأ"), "err");
       console.warn("map draw skipped", e);
+      return;
     }
     document.getElementById("dev").textContent = device;
     document.getElementById("spd").textContent = latest.SpeedKmh.toFixed(1) + " كم/س";
