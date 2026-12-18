@@ -100,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/healthz", s.health)
 	mux.HandleFunc("/api/ingest/osmand", s.osmand)
 	mux.HandleFunc("/api/positions/latest", s.latest)
+	mux.HandleFunc("/map", s.mapPage)
 	mux.HandleFunc("/", s.page)
 	return mux
 }
@@ -190,7 +191,17 @@ func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"positions": s.Store.Recent(limit)})
+	positions := s.Store.Recent(limit)
+	if want := r.URL.Query().Get("device"); want != "" {
+		kept := positions[:0]
+		for _, p := range positions {
+			if p.DeviceID == want {
+				kept = append(kept, p)
+			}
+		}
+		positions = kept
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"positions": positions})
 }
 
 var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
