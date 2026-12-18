@@ -51,7 +51,7 @@ const refreshMs = 5000;
 
 // State first: a failure while building the map must not leave these uninitialised,
 // because the panel has to keep working even when the map does not.
-let marker = null, trail = null, lastTs = 0, map = null;
+let marker = null, trail = null, lastTs = 0, map = null, centered = false;
 
 try {
   map = new maplibregl.Map({
@@ -127,6 +127,12 @@ async function tick() {
       return;
     }
     const latest = mine[0];
+    // The basemap follows the data: the first real report moves the view to wherever the
+    // device actually is, instead of leaving the operator looking at a default city.
+    if (!centered && map) {
+      map.jumpTo({ center: [latest.Lon, latest.Lat], zoom: 15 });
+      centered = true;
+    }
     // The panel must update even if the map cannot: drawing is the fragile part, the
     // numbers are the point. Sources and layers also throw before the style has loaded,
     // so drawing is skipped until the map is ready rather than blocking the update.
