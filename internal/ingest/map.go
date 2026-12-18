@@ -90,7 +90,9 @@ function fmtAge(seconds) {
 }
 
 function drawOnMap(mine, latest) {
-  if (!map || !map.isStyleLoaded()) return;
+  if (!map) return;
+  // A marker is a DOM overlay and works before the style finishes loading; only the
+  // trail is a style source, so only the trail waits.
   const coords = [latest.Lon, latest.Lat];
   if (!marker) {
     const el = document.createElement("div");
@@ -100,6 +102,7 @@ function drawOnMap(mine, latest) {
   } else {
     marker.setLngLat(coords);
   }
+  if (!map.isStyleLoaded()) return;
   const line = mine.slice().reverse().map(p => [p.Lon, p.Lat]);
   const geojson = { type: "Feature", geometry: { type: "LineString", coordinates: line } };
   if (!trail) {
