@@ -82,17 +82,32 @@ function fmtAge(seconds) {
   return "قبل " + Math.round(seconds / 3600) + " ساعة";
 }
 
-function styleReady() {
-  if (map.isStyleLoaded()) return Promise.resolve();
-  return new Promise(resolve => map.once("load", resolve));
+function drawOnMap(mine, latest) {
+  if (!map.isStyleLoaded()) return;
+  const coords = [latest.Lon, latest.Lat];
+  if (!marker) {
+    const el = document.createElement("div");
+    el.className = "dot";
+    marker = new maplibregl.Marker({ element: el }).setLngLat(coords).addTo(map);
+    map.jumpTo({ center: coords, zoom: 15 });
+  } else {
+    marker.setLngLat(coords);
+  }
+  const line = mine.slice().reverse().map(p => [p.Lon, p.Lat]);
+  const geojson = { type: "Feature", geometry: { type: "LineString", coordinates: line } };
+  if (!trail) {
+    map.addSource("trail", { type: "geojson", data: geojson });
+    map.addLayer({ id: "trail", type: "line", source: "trail",
+      paint: { "line-color": "#38bdf8", "line-width": 3, "line-opacity": 0.55 } });
+    trail = true;
+  } else {
+    map.getSource("trail").setData(geojson);
+  }
 }
 
 async function tick() {
   if (!token) { setState("الرابط لا يحتوي على رمز القراءة. أضف ?token=…", "err"); return; }
   try {
-    // Sources and layers cannot be added until the style has loaded; doing it early
-    // throws and the whole update is lost, which is how the first version failed.
-    await styleReady();
     const res = await fetch("/api/positions/latest?limit=200&token=" + encodeURIComponent(token), { cache: "no-store" });
     if (res.status === 401) { setState("الرمز غير صحيح.", "err"); return; }
     if (!res.ok) { setState("الخدمة لم تُجب (" + res.status + ").", "err"); return; }
@@ -104,24 +119,13 @@ async function tick() {
       return;
     }
     const latest = mine[0];
-    const coords = [latest.Lon, latest.Lat];
-    if (!marker) {
-      const el = document.createElement("div");
-      el.className = "dot";
-      marker = new maplibregl.Marker({ element: el }).setLngLat(coords).addTo(map);
-      map.jumpTo({ center: coords, zoom: 15 });
-    } else {
-      marker.setLngLat(coords);
-    }
-    const line = mine.slice().reverse().map(p => [p.Lon, p.Lat]);
-    const geojson = { type: "Feature", geometry: { type: "LineString", coordinates: line } };
-    if (!trail) {
-      map.addSource("trail", { type: "geojson", data: geojson });
-      map.addLayer({ id: "trail", type: "line", source: "trail",
-        paint: { "line-color": "#38bdf8", "line-width": 3, "line-opacity": 0.55 } });
-      trail = true;
-    } else {
-      map.getSource("trail").setData(geojson);
+    // The panel must update even if the map cannot: drawing is the fragile part, the
+    // numbers are the point. Sources and layers also throw before the style has loaded,
+    // so drawing is skipped until the map is ready rather than blocking the update.
+    try {
+      drawOnMap(mine, latest);
+    } catch (e) {
+      console.warn("map draw skipped", e);
     }
     document.getElementById("dev").textContent = device;
     document.getElementById("spd").textContent = latest.SpeedKmh.toFixed(1) + " كم/س";
