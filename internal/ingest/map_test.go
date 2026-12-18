@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/karim/tracker/internal/protocol"
 )
 
 // The panel is where the user reads accuracy, battery and the offline state, so the page
@@ -62,6 +64,37 @@ func TestMapPanelUsesGlobalBasemapsAndExplainsFailure(t *testing.T) {
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("panel is missing %q", want)
+		}
+	}
+}
+
+// Live readings must never be served from a cache: a stale last-seen tells the operator a
+// silent device is online, and a stale position puts a truck where it no longer is.
+func TestAPIResponsesAreNotCacheable(t *testing.T) {
+	s, mem := newTestServer(t)
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 30.76, Lon: 31.34}, protocol.Device{})
+	for _, path := range []string{"/api/devices/status", "/api/positions/latest", "/api/trips"} {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?token=secret-token", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s status = %d", path, rec.Code)
+		}
+		if cc := rec.Header().Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+			t.Fatalf("%s Cache-Control = %q, want no-store", path, cc)
+		}
+	}
+}
+
+// The coordinates are labelled, because a bare "lat, lon" pair reads backwards in an RTL
+// layout and someone can read the position out to a customer in the wrong order.
+func TestMapPanelLabelsCoordinates(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	page := rec.Body.String()
+	for _, want := range []string{"خط العرض", "خط الطول"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("panel does not label coordinates with %q", want)
 		}
 	}
 }

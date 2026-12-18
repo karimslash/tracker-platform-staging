@@ -404,6 +404,10 @@ func (s *Server) page(w http.ResponseWriter, r *http.Request) {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	// Live positions and device state are only true for a moment: a cached copy would tell
+	// the operator a truck is moving when it stopped, or that a device is online when it is
+	// long silent. A stale status response is worse than a slow one.
+	w.Header().Set("Cache-Control", "no-store, max-age=0")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }

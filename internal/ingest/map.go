@@ -286,7 +286,10 @@ async function tick() {
     }
     document.getElementById("dev").textContent = device;
     document.getElementById("spd").textContent = latest.SpeedKmh.toFixed(1) + " كم/س";
-    document.getElementById("ll").textContent = latest.Lat.toFixed(5) + ", " + latest.Lon.toFixed(5);
+    // Labelled, not just "lat, lon": in a right-to-left layout a bare pair of numbers reads
+    // backwards, and reading a position to someone in the wrong order is a real mistake.
+    document.getElementById("ll").textContent =
+      "خط العرض " + latest.Lat.toFixed(5) + " · خط الطول " + latest.Lon.toFixed(5);
     // A device that does not send accuracy or battery is shown as not sending it, never as
     // zero: zero would read as a perfect fix and a flat battery.
     document.getElementById("acc").textContent = latest.AccuracyM > 0
