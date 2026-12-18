@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -225,6 +226,107 @@ func TestDeviceStatusOfflineRule(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/devices/status", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("no token status = %d, want 401", rec.Code)
+	}
+}
+
+// A desert gap: the device was offline for a week and delivers its backlog in one burst,
+// out of order. Every point must be accepted, and the trail must read in driving order.
+func TestWeekOldBacklogAcceptedAndOrdered(t *testing.T) {
+	s, mem := newTestServer(t)
+	now := s.Now()
+	type pt struct {
+		off time.Duration
+		lat float64
+		lon float64
+	}
+	// Deliberately posted in the wrong order: newest first, then the oldest.
+	batch := []pt{
+		{off: -24 * time.Hour, lat: 26.50, lon: 50.20},
+		{off: -7 * 24 * time.Hour, lat: 26.40, lon: 50.10},
+		{off: -4 * 24 * time.Hour, lat: 26.45, lon: 50.15},
+	}
+	for _, b := range batch {
+		form := url.Values{
+			"id": {"karim-phone"}, "lat": {strconv.FormatFloat(b.lat, 'f', 5, 64)},
+			"lon":       {strconv.FormatFloat(b.lon, 'f', 5, 64)},
+			"timestamp": {itoa(now.Add(b.off).Unix())},
+		}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/ingest/osmand", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("backlog point %v rejected: %d %s", b.off, rec.Code, rec.Body.String())
+		}
+	}
+	if len(mem.Positions) != 3 {
+		t.Fatalf("stored %d of 3 backlog points", len(mem.Positions))
+	}
+	recent := mem.Recent(3)
+	if len(recent) != 3 {
+		t.Fatalf("recent returned %d", len(recent))
+	}
+	want := []float64{26.50, 26.45, 26.40}
+	for i, w := range want {
+		if recent[i].Lat != w {
+			t.Fatalf("position %d is lat %v, want %v (order: %v)", i, recent[i].Lat, w,
+				[]float64{recent[0].Lat, recent[1].Lat, recent[2].Lat})
+		}
+	}
+}
+
+func TestTripsEndpointSplitsAtGap(t *testing.T) {
+	s, mem := newTestServer(t)
+	now := s.Now()
+	// Two points a minute apart, then a point three days later: two legs, one gap.
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 26.40, Lon: 50.10,
+		Timestamp: now.Add(-72*time.Hour - time.Minute).Unix()}, protocol.Device{})
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 26.41, Lon: 50.10,
+		Timestamp: now.Add(-72 * time.Hour).Unix()}, protocol.Device{})
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 27.50, Lon: 50.10,
+		Timestamp: now.Add(-1 * time.Minute).Unix()}, protocol.Device{})
+
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/trips?device=karim-phone&token=secret-token", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Legs []struct {
+			DistanceM float64     `json:"distance_m"`
+			Coords    [][]float64 `json:"coords"`
+		} `json:"legs"`
+		Gaps []struct {
+			DurationS int64   `json:"duration_s"`
+			HiddenM   float64 `json:"hidden_m"`
+			Label     string  `json:"label"`
+		} `json:"gaps"`
+		MeasuredM float64 `json:"measured_m"`
+		HiddenM   float64 `json:"hidden_m"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(body.Legs) != 2 || len(body.Gaps) != 1 {
+		t.Fatalf("legs=%d gaps=%d, want 2 and 1", len(body.Legs), len(body.Gaps))
+	}
+	if body.Gaps[0].Label == "" {
+		t.Fatal("gap has no label for the page")
+	}
+	if body.HiddenM < 100000 {
+		t.Fatalf("hidden distance = %.0f m, the 120 km jump across the gap is missing", body.HiddenM)
+	}
+	if body.MeasuredM > 3000 {
+		t.Fatalf("measured = %.0f m, the gap leaked into the measured distance", body.MeasuredM)
+	}
+	if len(body.Legs[0].Coords) != 2 {
+		t.Fatalf("first leg has %d coordinates, want 2", len(body.Legs[0].Coords))
+	}
+
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/trips?device=karim-phone", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token status = %d, want 401", rec.Code)
 	}

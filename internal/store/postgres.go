@@ -93,8 +93,10 @@ func (s *pgStore) Counts() (int64, int64) {
 	return s.posCount, s.evCount
 }
 
-// Recent reads the newest positions from the database rather than from memory, so it is
-// still correct after a restart. The interface has no error to report, so a failed read
+// Recent reads the newest positions by the device's own timestamp, not by arrival time:
+// a truck that was offline for days delivers its backlog in one burst, and the trail has
+// to be drawn in the order it drove, not the order the packets happened to arrive.
+// It reads from the database rather than from memory, so it is still correct after a restart. The interface has no error to report, so a failed read
 // returns nothing and the caller's page simply shows no rows.
 func (s *pgStore) Recent(limit int) []protocol.Position {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -102,7 +104,7 @@ func (s *pgStore) Recent(limit int) []protocol.Position {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT protocol, device_ref, lat, lon, speed_kmh, course, sats, accuracy_m, battery,
 		       valid, ignition, extract(epoch FROM device_ts)::bigint
-		FROM positions ORDER BY received_at DESC LIMIT $1`, limit)
+		FROM positions ORDER BY device_ts DESC, id DESC LIMIT $1`, limit)
 	if err != nil {
 		return nil
 	}

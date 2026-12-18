@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -66,7 +67,9 @@ func main() {
 		log.Warn("API_TOKEN is not set: read endpoints are closed")
 	}
 
-	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token}
+	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
+	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token,
+		MaxAge: time.Duration(maxAgeDays) * 24 * time.Hour}
 	srv := &http.Server{
 		Addr:              ":" + port,
 		Handler:           api.Handler(),

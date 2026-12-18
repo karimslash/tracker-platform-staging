@@ -59,11 +59,6 @@ func TestParseOsmAnd(t *testing.T) {
 			wantErr: ErrBadRequest,
 		},
 		{
-			name:    "timestamp a month old",
-			params:  url.Values{"id": {"a"}, "lat": {"1"}, "lon": {"1"}, "timestamp": {itoa(now.Add(-30 * 24 * time.Hour).Unix())}},
-			wantErr: ErrBadRequest,
-		},
-		{
 			name:    "speed above the ceiling",
 			params:  url.Values{"id": {"a"}, "lat": {"1"}, "lon": {"1"}, "speed": {"5000"}},
 			wantErr: ErrBadRequest,

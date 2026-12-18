@@ -41,6 +41,9 @@ var mapTmpl = template.Must(template.New("map").Parse(`<!doctype html>
   <div class="row"><span>السرعة</span><b id="spd">—</b></div>
   <div class="row"><span>آخر تحديث</span><b id="age">—</b></div>
   <div class="row"><span>الحالة</span><b id="online">—</b></div>
+  <div class="row"><span>المسافة المقيسة</span><b id="dist">—</b></div>
+  <div class="row"><span>متوسط السرعة (مقيس)</span><b id="avg">—</b></div>
+  <div class="row"><span>انقطاعات</span><b id="gaps">—</b></div>
   <div class="row"><span>الإحداثيات</span><b id="ll">—</b></div>
   <div class="state" id="state">جارٍ التحميل…</div>
 </div>
@@ -52,7 +55,7 @@ const refreshMs = 5000;
 
 // State first: a failure while building the map must not leave these uninitialised,
 // because the panel has to keep working even when the map does not.
-let marker = null, trail = null, lastTs = 0, map = null, centered = false;
+let marker = null, gapMarkers = [], lastTs = 0, map = null, centered = false;
 
 try {
   map = new maplibregl.Map({
@@ -91,28 +94,64 @@ function fmtAge(seconds) {
   return "قبل " + Math.round(seconds / 3600) + " ساعة";
 }
 
-function drawOnMap(mine, latest) {
+function placeMarker(latest) {
   if (!map) return;
   const coords = [latest.Lon, latest.Lat];
   if (!marker) {
-    // Default marker: the custom-element path depends on the style being ready, the
-    // built-in one does not. A visible dot beats a styled one.
     marker = new maplibregl.Marker({ color: "#0ea5e9" }).setLngLat(coords).addTo(map);
     map.jumpTo({ center: coords, zoom: 15 });
   } else {
     marker.setLngLat(coords);
   }
-  if (!map.isStyleLoaded()) return; // the trail is a style source; the marker is not
-  const line = mine.slice().reverse().map(p => [p.Lon, p.Lat]);
-  const geojson = { type: "Feature", geometry: { type: "LineString", coordinates: line } };
-  if (!trail) {
-    map.addSource("trail", { type: "geojson", data: geojson });
-    map.addLayer({ id: "trail", type: "line", source: "trail",
-      paint: { "line-color": "#38bdf8", "line-width": 3, "line-opacity": 0.55 } });
-    trail = true;
+}
+
+// Draws what was measured as a solid line and every silence as a dashed red line with a
+// label. The dashed line is never presented as a road the vehicle drove: it says how long
+// the platform heard nothing, and the panel keeps that distance out of the totals.
+function drawTrips(t) {
+  if (!map || !map.isStyleLoaded()) return;
+  const legs = (t.legs || []).filter(l => (l.coords || []).length > 1);
+  const measured = {
+    type: "FeatureCollection",
+    features: legs.map(l => ({ type: "Feature", geometry: { type: "LineString", coordinates: l.coords } }))
+  };
+  const gapFeatures = (t.gaps || []).map(g => ({
+    type: "Feature",
+    geometry: { type: "LineString", coordinates: [[g.from_lon, g.from_lat], [g.to_lon, g.to_lat]] }
+  }));
+  const gaps = { type: "FeatureCollection", features: gapFeatures };
+
+  if (!map.getSource("measured")) {
+    map.addSource("measured", { type: "geojson", data: measured });
+    map.addLayer({ id: "measured", type: "line", source: "measured",
+      paint: { "line-color": "#38bdf8", "line-width": 4, "line-opacity": 0.85 } });
+    map.addSource("gaps", { type: "geojson", data: gaps });
+    map.addLayer({ id: "gaps", type: "line", source: "gaps",
+      paint: { "line-color": "#f87171", "line-width": 2, "line-dasharray": [2, 2], "line-opacity": 0.9 } });
   } else {
-    map.getSource("trail").setData(geojson);
+    map.getSource("measured").setData(measured);
+    map.getSource("gaps").setData(gaps);
   }
+
+  gapMarkers.forEach(m => m.remove());
+  gapMarkers = (t.gaps || []).map(g => new maplibregl.Marker({ color: "#f87171" })
+    .setLngLat([g.from_lon, g.from_lat])
+    .setPopup(new maplibregl.Popup({ offset: 16 }).setText("لا بيانات لمدة " + g.label))
+    .addTo(map));
+
+  document.getElementById("dist").textContent = (t.measured_m / 1000).toFixed(2) + " كم";
+  document.getElementById("avg").textContent = (t.avg_kmh || 0).toFixed(1) + " كم/س";
+  document.getElementById("gaps").textContent = (t.gaps || []).length === 0
+    ? "لا يوجد" : (t.gaps || []).length + " (" + (t.hidden_m / 1000).toFixed(0) + " كم غير مقيسة)";
+}
+
+async function refreshTrips() {
+  try {
+    const res = await fetch("/api/trips?limit=500&device=" + encodeURIComponent(device) +
+      "&token=" + encodeURIComponent(token), { cache: "no-store" });
+    if (!res.ok) return;
+    drawTrips(await res.json());
+  } catch (e) { console.warn("trips unavailable", e); }
 }
 
 async function tick() {
@@ -139,7 +178,8 @@ async function tick() {
     // numbers are the point. Sources and layers also throw before the style has loaded,
     // so drawing is skipped until the map is ready rather than blocking the update.
     try {
-      drawOnMap(mine, latest);
+      placeMarker(latest);
+      await refreshTrips();
     } catch (e) {
       setState("تعذّر رسم النقطة: " + (e && e.message ? e.message : "خطأ"), "err");
       console.warn("map draw skipped", e);

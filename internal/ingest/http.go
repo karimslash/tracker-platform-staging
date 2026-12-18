@@ -15,6 +15,7 @@ import (
 
 	"github.com/karim/tracker/internal/protocol"
 	"github.com/karim/tracker/internal/store"
+	"github.com/karim/tracker/internal/trip"
 )
 
 // Server is the HTTP face of the platform: the device ingestion endpoint, a health
@@ -25,6 +26,13 @@ type Server struct {
 	Log   *slog.Logger
 	Token string // bearer token for read endpoints; empty means reads are closed
 	Now   func() time.Time
+	// MaxAge is how old a report may be and still be accepted. Zero means the default from
+	// DefaultLimits. It exists because a desert route can go days offline and deliver its
+	// backlog afterwards.
+	MaxAge time.Duration
+	// GapAfter is how long a silence must last to be drawn as a gap instead of a segment.
+	// Zero means trip.DefaultGapAfter.
+	GapAfter time.Duration
 	// OfflineAfter is how long a device may stay silent before it is called offline.
 	// Zero means the default: five minutes, which is several missed reports for a phone.
 	OfflineAfter time.Duration
@@ -107,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/ingest/osmand", s.osmand)
 	mux.HandleFunc("/api/positions/latest", s.latest)
 	mux.HandleFunc("/api/devices/status", s.deviceStatus)
+	mux.HandleFunc("/api/trips", s.trips)
 	mux.HandleFunc("/map", s.mapPage)
 	mux.HandleFunc("/", s.page)
 	return mux
@@ -143,7 +152,11 @@ func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	reading, err := ParseOsmAnd(vals, now)
+	lim := DefaultLimits()
+	if s.MaxAge > 0 {
+		lim.MaxAge = s.MaxAge
+	}
+	reading, err := ParseOsmAndLimits(vals, now, lim)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, ErrNoDevice) {
@@ -211,6 +224,39 @@ func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 		positions = kept
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"positions": positions})
+}
+
+// trips answers the question the map actually needs: which parts of this trip were
+// measured, and where the vehicle disappeared. Distance and average speed come back
+// computed over measured segments only.
+func (s *Server) trips(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !s.allow(clientIP(r), 60, s.Now()) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
+	limit := 500
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 2000 {
+			limit = n
+		}
+	}
+	want := r.URL.Query().Get("device")
+	positions := s.Store.Recent(limit)
+	points := make([]trip.Point, 0, len(positions))
+	// Recent is newest first; the builder needs oldest first.
+	for i := len(positions) - 1; i >= 0; i-- {
+		p := positions[i]
+		if want != "" && p.DeviceID != want {
+			continue
+		}
+		points = append(points, trip.Point{Lat: p.Lat, Lon: p.Lon,
+			At: time.Unix(p.Timestamp, 0).UTC(), SpeedKmh: p.SpeedKmh})
+	}
+	writeJSON(w, http.StatusOK, trip.Build(points, s.GapAfter))
 }
 
 // deviceStatus answers the offline question directly: for each registered device, when

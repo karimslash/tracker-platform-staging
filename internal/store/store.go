@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
@@ -107,12 +108,14 @@ func (s *fileStore) Counts() (int64, int64) {
 func (s *fileStore) Recent(limit int) []protocol.Position {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if limit > len(s.ring) {
-		limit = len(s.ring)
+	out := append([]protocol.Position(nil), s.ring...)
+	// Newest by the device's clock, so a backlog arriving in one burst still reads in the
+	// order it was driven.
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Timestamp > out[j].Timestamp })
+	if limit > len(out) {
+		limit = len(out)
 	}
-	out := make([]protocol.Position, limit)
-	copy(out, s.ring[len(s.ring)-limit:])
-	return out
+	return out[:limit]
 }
 
 func (s *fileStore) LastSeen() map[string]time.Time {
@@ -171,10 +174,12 @@ func (m *Memory) Counts() (int64, int64) {
 func (m *Memory) Recent(limit int) []protocol.Position {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if limit > len(m.Positions) {
-		limit = len(m.Positions)
+	out := append([]protocol.Position(nil), m.Positions...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Timestamp > out[j].Timestamp })
+	if limit > len(out) {
+		limit = len(out)
 	}
-	return append([]protocol.Position(nil), m.Positions[len(m.Positions)-limit:]...)
+	return out[:limit]
 }
 
 func (m *Memory) LastSeen() map[string]time.Time {

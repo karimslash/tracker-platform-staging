@@ -18,11 +18,22 @@ import (
 const knotsToKmh = 1.852
 
 // Limits that reject nonsense before it reaches the database.
-const (
-	maxFutureSkew = 24 * time.Hour
-	maxAge        = 7 * 24 * time.Hour
-	maxSpeedKmh   = 1500
-)
+const maxSpeedKmh = 1500
+
+// Limits are the age rules, kept in a struct because the acceptable age is a property of
+// the customer's route, not of the code: a truck that spends a week out of coverage is
+// normal in the desert, and its backlog must still be accepted when it comes back.
+type Limits struct {
+	MaxAge        time.Duration
+	MaxFutureSkew time.Duration
+}
+
+// DefaultLimits accepts a month of backlog and a day of clock skew. Thirty days covers a
+// long haul with a device that buffers in flash; beyond that a point is more likely to be
+// a wrong clock than a real drive, and an ancient point distorts the trail on the map.
+func DefaultLimits() Limits {
+	return Limits{MaxAge: 30 * 24 * time.Hour, MaxFutureSkew: 24 * time.Hour}
+}
 
 var (
 	ErrBadRequest = errors.New("ingest: bad request")
@@ -61,8 +72,14 @@ func parseFloat(v url.Values, key string, required bool) (float64, bool, error) 
 	return f, true, nil
 }
 
-// ParseOsmAnd validates one report. now is passed in so the clock checks are testable.
+// ParseOsmAnd validates one report with the default limits. now is passed in so the clock
+// checks are testable.
 func ParseOsmAnd(v url.Values, now time.Time) (Reading, error) {
+	return ParseOsmAndLimits(v, now, DefaultLimits())
+}
+
+// ParseOsmAndLimits validates one report against the given age limits.
+func ParseOsmAndLimits(v url.Values, now time.Time, lim Limits) (Reading, error) {
 	var r Reading
 
 	id := v.Get("id")
@@ -143,11 +160,11 @@ func ParseOsmAnd(v url.Values, now time.Time) (Reading, error) {
 			return r, bad("timestamp is not a whole number of seconds")
 		}
 		at := time.Unix(secs, 0).UTC()
-		if at.After(now.Add(maxFutureSkew)) {
-			return r, bad("timestamp is more than a day in the future")
+		if at.After(now.Add(lim.MaxFutureSkew)) {
+			return r, bad("timestamp is more than %s in the future", lim.MaxFutureSkew)
 		}
-		if at.Before(now.Add(-maxAge)) {
-			return r, bad("timestamp is more than a week old")
+		if at.Before(now.Add(-lim.MaxAge)) {
+			return r, bad("timestamp is more than %s old", lim.MaxAge)
 		}
 		r.Timestamp = secs
 	}
