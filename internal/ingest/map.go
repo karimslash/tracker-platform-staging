@@ -39,7 +39,10 @@ var mapTmpl = template.Must(template.New("map").Parse(`<!doctype html>
   <h1>الموقع الحالي</h1>
   <div class="row"><span>الجهاز</span><b id="dev">—</b></div>
   <div class="row"><span>السرعة</span><b id="spd">—</b></div>
+  <div class="row"><span>الدقة (تقدير الخطأ)</span><b id="acc">—</b></div>
+  <div class="row"><span>البطارية</span><b id="batt">—</b></div>
   <div class="row"><span>آخر تحديث</span><b id="age">—</b></div>
+  <div class="row"><span>آخر ظهور (الخادم)</span><b id="seen">—</b></div>
   <div class="row"><span>الحالة</span><b id="online">—</b></div>
   <div class="row"><span>المسافة المقيسة</span><b id="dist">—</b></div>
   <div class="row"><span>متوسط السرعة (مقيس)</span><b id="avg">—</b></div>
@@ -92,6 +95,26 @@ function fmtAge(seconds) {
   if (seconds < 60) return "قبل " + Math.round(seconds) + " ثانية";
   if (seconds < 3600) return "قبل " + Math.round(seconds / 60) + " دقيقة";
   return "قبل " + Math.round(seconds / 3600) + " ساعة";
+}
+
+function fmtSeen(tsMs) {
+  const d = new Date(tsMs);
+  const hh = String(d.getHours()).padStart(2, "0");
+  const mm = String(d.getMinutes()).padStart(2, "0");
+  return hh + ":" + mm + " — " + fmtAge((Date.now() - tsMs) / 1000);
+}
+
+// The offline rule is not a second copy of a number in the page: the server publishes the
+// threshold it actually applies (offline_after_seconds) and when it last heard from each
+// device, and the page repeats both. A hardcoded copy here would drift from the server.
+async function refreshStatus() {
+  try {
+    const res = await fetch("/api/devices/status?token=" + encodeURIComponent(token), { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const row = (data.devices || []).find(d => d.device === device);
+    return { row: row || null, offlineAfter: data.offline_after_seconds || 0 };
+  } catch (e) { console.warn("status unavailable", e); return null; }
 }
 
 function placeMarker(latest) {
@@ -188,11 +211,25 @@ async function tick() {
     document.getElementById("dev").textContent = device;
     document.getElementById("spd").textContent = latest.SpeedKmh.toFixed(1) + " كم/س";
     document.getElementById("ll").textContent = latest.Lat.toFixed(5) + ", " + latest.Lon.toFixed(5);
+    // A device that does not send accuracy or battery is shown as not sending it, never as
+    // zero: zero would read as a perfect fix and a flat battery.
+    document.getElementById("acc").textContent = latest.AccuracyM > 0
+      ? "±" + latest.AccuracyM.toFixed(1) + " م" : "لم يرسلها الجهاز";
+    document.getElementById("batt").textContent = latest.Battery > 0
+      ? latest.Battery.toFixed(0) + "%" : "لم يرسلها الجهاز";
     lastTs = latest.Timestamp * 1000;
     const age = (Date.now() - lastTs) / 1000;
     document.getElementById("age").textContent = fmtAge(age);
-    if (age > 300) setState("الموقع قديم: " + fmtAge(age) + ".", "warn");
-    else setState("يستقبل الآن — تحديث كل 5 ثوانٍ.", "ok");
+
+    const st = await refreshStatus();
+    const offlineAfter = (st && st.offlineAfter) ? st.offlineAfter : 300;
+    const rule = "القاعدة: " + Math.round(offlineAfter / 60) + " دقائق بلا تقرير = غير متصل.";
+    document.getElementById("seen").textContent = (st && st.row && st.row.last_seen)
+      ? fmtSeen(Date.parse(st.row.last_seen)) : "لا يوجد تقرير مسجّل";
+    const online = !!(st && st.row && st.row.online);
+    document.getElementById("online").textContent = online ? "متصل" : "غير متصل";
+    if (online) setState("يستقبل الآن — تحديث كل 5 ثوانٍ. " + rule, "ok");
+    else setState("غير متصل — " + fmtAge(age) + ". " + rule, "warn");
   } catch (e) {
     setState("خطأ: " + (e && e.message ? e.message : "تعذّر الوصول إلى الخدمة"), "err");
   }

@@ -1,0 +1,42 @@
+package ingest
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// The panel is where the user reads accuracy, battery and the offline state, so the page
+// itself is the thing under test: the three rows must exist, and the offline threshold must
+// come from the server's published rule rather than a private copy that drifts.
+func TestMapPanelShowsAccuracyBatteryAndLastSeen(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	page := rec.Body.String()
+
+	for _, id := range []string{`id="acc"`, `id="batt"`, `id="seen"`, `id="online"`} {
+		if !strings.Contains(page, id) {
+			t.Fatalf("panel is missing the %s row", id)
+		}
+	}
+	// The rule is read from the API that enforces it.
+	if !strings.Contains(page, "/api/devices/status") {
+		t.Fatal("panel does not ask the server for device status")
+	}
+	if !strings.Contains(page, "offline_after_seconds") {
+		t.Fatal("panel does not use the server's offline threshold")
+	}
+	// A device that sends no accuracy or battery must not be shown as zero.
+	if strings.Count(page, "لم يرسلها الجهاز") < 2 {
+		t.Fatal("panel does not distinguish a missing value from zero")
+	}
+	// The old private copy of the rule must be gone.
+	if strings.Contains(page, "age > 300") {
+		t.Fatal("panel still carries its own hardcoded offline threshold")
+	}
+}
