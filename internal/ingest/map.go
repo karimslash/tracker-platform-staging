@@ -82,9 +82,17 @@ function fmtAge(seconds) {
   return "قبل " + Math.round(seconds / 3600) + " ساعة";
 }
 
+function styleReady() {
+  if (map.isStyleLoaded()) return Promise.resolve();
+  return new Promise(resolve => map.once("load", resolve));
+}
+
 async function tick() {
   if (!token) { setState("الرابط لا يحتوي على رمز القراءة. أضف ?token=…", "err"); return; }
   try {
+    // Sources and layers cannot be added until the style has loaded; doing it early
+    // throws and the whole update is lost, which is how the first version failed.
+    await styleReady();
     const res = await fetch("/api/positions/latest?limit=200&token=" + encodeURIComponent(token), { cache: "no-store" });
     if (res.status === 401) { setState("الرمز غير صحيح.", "err"); return; }
     if (!res.ok) { setState("الخدمة لم تُجب (" + res.status + ").", "err"); return; }
@@ -124,7 +132,7 @@ async function tick() {
     if (age > 300) setState("الموقع قديم: " + fmtAge(age) + ".", "warn");
     else setState("يستقبل الآن — تحديث كل 5 ثوانٍ.", "ok");
   } catch (e) {
-    setState("تعذّر الوصول إلى الخدمة.", "err");
+    setState("خطأ: " + (e && e.message ? e.message : "تعذّر الوصول إلى الخدمة"), "err");
   }
 }
 
