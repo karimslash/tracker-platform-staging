@@ -71,10 +71,11 @@ try {
   center: [50.0888, 26.4207],
   zoom: 13
 });
-  map.addControl(new maplibregl.NavigationControl({}), "left");
+  map.addControl(new maplibregl.NavigationControl({}), "top-left");
 } catch (e) {
-  console.warn("map failed to start", e);
-  map = null;
+  // Keep whatever reference we have: a failing control must not throw away a map that
+  // is already drawing, which is exactly what an invalid control position used to do.
+  console.warn("map setup incomplete", e);
 }
 
 function setState(text, kind) {
