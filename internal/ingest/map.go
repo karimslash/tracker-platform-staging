@@ -49,7 +49,12 @@ const token = params.get("token") || "";
 const device = params.get("device") || "karim-phone";
 const refreshMs = 5000;
 
-const map = new maplibregl.Map({
+// State first: a failure while building the map must not leave these uninitialised,
+// because the panel has to keep working even when the map does not.
+let marker = null, trail = null, lastTs = 0, map = null;
+
+try {
+  map = new maplibregl.Map({
   container: "map",
   style: {
     version: 8,
@@ -66,9 +71,11 @@ const map = new maplibregl.Map({
   center: [50.0888, 26.4207],
   zoom: 13
 });
-map.addControl(new maplibregl.NavigationControl({}), "left");
-
-let marker = null, trail = null, lastTs = 0;
+  map.addControl(new maplibregl.NavigationControl({}), "left");
+} catch (e) {
+  console.warn("map failed to start", e);
+  map = null;
+}
 
 function setState(text, kind) {
   const el = document.getElementById("state");
@@ -83,7 +90,7 @@ function fmtAge(seconds) {
 }
 
 function drawOnMap(mine, latest) {
-  if (!map.isStyleLoaded()) return;
+  if (!map || !map.isStyleLoaded()) return;
   const coords = [latest.Lon, latest.Lat];
   if (!marker) {
     const el = document.createElement("div");
