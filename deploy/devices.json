@@ -41,5 +41,12 @@
     "plate": "PHONE-1",
     "model": "Traccar Client (Android, OsmAnd protocol)",
     "owner": "Karim"
+  },
+  {
+    "imei": "201032188309002",
+    "id": "brother-phone",
+    "plate": "PHONE-2",
+    "model": "Traccar Client (Android, OsmAnd protocol)",
+    "owner": "Karim - brother in Saudi"
   }
 ]
