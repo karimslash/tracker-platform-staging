@@ -40,6 +40,7 @@ var mapTmpl = template.Must(template.New("map").Parse(`<!doctype html>
   <div class="row"><span>الجهاز</span><b id="dev">—</b></div>
   <div class="row"><span>السرعة</span><b id="spd">—</b></div>
   <div class="row"><span>آخر تحديث</span><b id="age">—</b></div>
+  <div class="row"><span>الحالة</span><b id="online">—</b></div>
   <div class="row"><span>الإحداثيات</span><b id="ll">—</b></div>
   <div class="state" id="state">جارٍ التحميل…</div>
 </div>
