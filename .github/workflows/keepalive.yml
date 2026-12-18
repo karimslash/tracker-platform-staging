@@ -1,0 +1,29 @@
+# Keeps the free staging instance from idling out.
+#
+# The free plan stops a service after about fifteen minutes without traffic, and this
+# service does not reliably cold-start again on request: it answered 502 for minutes
+# while nothing was running. A ping every ten minutes keeps it inside the idle window.
+# If the service is already awake the ping costs nothing; if it is asleep the first
+# attempt fails and the retries below give it time to come back.
+name: keepalive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake the staging service
+        run: |
+          for i in 1 2 3 4 5; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 \
+              https://tracker-api-2dee.onrender.com/healthz || true)
+            echo "attempt $i: HTTP $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 30
+          done
+          echo "the service did not answer after five attempts"
+          exit 1
