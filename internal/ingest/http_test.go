@@ -331,3 +331,49 @@ func TestTripsEndpointSplitsAtGap(t *testing.T) {
 		t.Fatalf("no token status = %d, want 401", rec.Code)
 	}
 }
+
+func TestEndpointsAnswer503WhileStorageConnects(t *testing.T) {
+	s, mem := newTestServer(t)
+	ready := false
+	s.Ready = func() bool { return ready }
+
+	// health stays 200: the process is alive, which is what the host checks.
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("healthz = %d, want 200 while storage connects", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `"db":"connecting"`) {
+		t.Fatalf("healthz does not report the storage state: %s", rec.Body.String())
+	}
+
+	// data endpoints refuse with 503 and a retry hint, not with a client error.
+	form := url.Values{"id": {"karim-phone"}, "lat": {"26.42"}, "lon": {"50.08"}}
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/ingest/osmand", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("ingest = %d, want 503", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Fatal("503 without Retry-After")
+	}
+	if len(mem.Positions) != 0 {
+		t.Fatal("a write reached the store while it was not ready")
+	}
+
+	ready = true
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	if !strings.Contains(rec.Body.String(), `"db":"ready"`) {
+		t.Fatalf("healthz does not report ready: %s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/api/ingest/osmand", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ingest after ready = %d", rec.Code)
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"github.com/karim/tracker/internal/ingest"
 	"github.com/karim/tracker/internal/protocol"
 	"github.com/karim/tracker/internal/store"
+	"github.com/karim/tracker/internal/trip"
 )
 
 func env(key, fallback string) string {
@@ -45,23 +46,42 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	var st store.Store
-	if dsn != "" {
-		st, err = store.OpenPostgres(ctx, dsn)
-		if err != nil {
-			log.Error("cannot open postgres", "err", err)
-			os.Exit(1)
+	// Storage is attached in the background. The process listens immediately, because a
+	// container that waits for a sleeping database before opening its port is reported as
+	// down and ends up in a restart loop; a sleeping Neon is exactly that case.
+	lazy := store.NewLazy()
+	st := store.Store(lazy)
+	go func() {
+		backoff := 2 * time.Second
+		for attempt := 1; ; attempt++ {
+			var inner store.Store
+			var err error
+			if dsn != "" {
+				inner, err = store.OpenPostgres(ctx, dsn)
+			} else {
+				inner, err = store.OpenFile(env("DATA", "data"), 500)
+			}
+			if err == nil {
+				lazy.Set(inner)
+				backend := "postgres"
+				if dsn == "" {
+					backend = "file"
+				}
+				log.Info("store ready", "backend", backend, "attempt", attempt)
+				return
+			}
+			log.Warn("store not ready, retrying", "attempt", attempt, "in", backoff.String(), "err", err)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(backoff):
+			}
+			if backoff < 30*time.Second {
+				backoff *= 2
+			}
 		}
-		log.Info("store ready", "backend", "postgres")
-	} else {
-		st, err = store.OpenFile(env("DATA", "data"), 500)
-		if err != nil {
-			log.Error("cannot open store", "err", err)
-			os.Exit(1)
-		}
-		log.Warn("store ready", "backend", "file", "note", "DATABASE_URL is not set, data is on local disk")
-	}
-	defer st.Close()
+	}()
+	defer lazy.Close()
 
 	if token == "" {
 		log.Warn("API_TOKEN is not set: read endpoints are closed")
@@ -69,7 +89,9 @@ func main() {
 
 	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
 	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token,
-		MaxAge: time.Duration(maxAgeDays) * 24 * time.Hour}
+		MaxAge:   time.Duration(maxAgeDays) * 24 * time.Hour,
+		Ready:    func() bool { ok, _ := lazy.Ready(); return ok },
+		GapAfter: trip.DefaultGapAfter}
 	srv := &http.Server{
 		Addr:              ":" + port,
 		Handler:           api.Handler(),

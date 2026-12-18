@@ -30,6 +30,10 @@ type Server struct {
 	// DefaultLimits. It exists because a desert route can go days offline and deliver its
 	// backlog afterwards.
 	MaxAge time.Duration
+	// Ready reports whether storage is available. Nil means always ready. When it returns
+	// false the data endpoints answer 503, because the process is up and its database is
+	// not, and that must not look like a client error.
+	Ready func() bool
 	// GapAfter is how long a silence must last to be drawn as a gap instead of a segment.
 	// Zero means trip.DefaultGapAfter.
 	GapAfter time.Duration
@@ -121,9 +125,29 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
+func (s *Server) storageReady() bool {
+	if s.Ready == nil {
+		return true
+	}
+	return s.Ready()
+}
+
 func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
 	pos, ev := s.Store.Counts()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "positions": pos, "events": ev})
+	state := "ready"
+	if !s.storageReady() {
+		state = "connecting"
+	}
+	// The health check answers 200 while the database is still being reached: the process
+	// is alive and the port is open, which is what the host needs to know. The storage
+	// state is reported beside it, not folded into the status code.
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "db": state, "positions": pos, "events": ev})
+}
+
+// notReady writes the one refusal the data endpoints share.
+func (s *Server) notReady(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "10")
+	http.Error(w, "storage is not ready yet, retry shortly", http.StatusServiceUnavailable)
 }
 
 func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
@@ -167,6 +191,11 @@ func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !s.storageReady() {
+		s.notReady(w)
+		return
+	}
+
 	device, ok := s.Reg.Get(reading.DeviceID)
 	if !ok {
 		// An unregistered device learns only that it is refused, never which ids exist.
@@ -201,6 +230,10 @@ func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
 func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 	if !s.authorized(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !s.storageReady() {
+		s.notReady(w)
 		return
 	}
 	if !s.allow(clientIP(r), 60, s.Now()) {
@@ -244,6 +277,10 @@ func (s *Server) trips(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
+	if !s.storageReady() {
+		s.notReady(w)
+		return
+	}
 	want := r.URL.Query().Get("device")
 	positions := s.Store.Recent(limit)
 	points := make([]trip.Point, 0, len(positions))
@@ -268,6 +305,10 @@ func (s *Server) deviceStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.allow(clientIP(r), 60, s.Now()) {
 		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
+	if !s.storageReady() {
+		s.notReady(w)
 		return
 	}
 	seen := s.Store.LastSeen()
