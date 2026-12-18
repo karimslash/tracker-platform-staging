@@ -98,3 +98,38 @@ func TestMapPanelLabelsCoordinates(t *testing.T) {
 		}
 	}
 }
+
+// The map must load its tiles from our own origin first: a network that cannot reach the
+// public tile hosts can still reach us, and only a server-side fetch fixes that.
+func TestMapPanelLoadsTilesFromOurOwnOrigin(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	page := rec.Body.String()
+	if !strings.Contains(page, `"/tiles/{z}/{x}/{y}.png"`) {
+		t.Fatal("the map does not point at our own tile endpoint")
+	}
+	if !strings.Contains(page, "Imagery © Esri") {
+		t.Fatal("the proxied tiles carry no attribution")
+	}
+}
+
+// On a phone the panel must not cover the map it describes, and a missing distance must say
+// what it means instead of showing a bare dash.
+func TestMapPanelHasMobileSheetAndHonestEmptyState(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	page := rec.Body.String()
+	for _, want := range []string{
+		`id="sheetBar"`,            // the compact bar that opens the sheet
+		`id="panelBody"`,           // the rows that stay collapsed on a phone
+		"@media (max-width:640px)", // the narrow-screen rules
+		"max-height:50vh",          // never more than half the screen
+		"لا يوجد مقطع مقيس بعد",    // an honest empty state, not a dash
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("panel is missing %q", want)
+		}
+	}
+}

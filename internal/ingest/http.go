@@ -40,6 +40,14 @@ type Server struct {
 	// OfflineAfter is how long a device may stay silent before it is called offline.
 	// Zero means the default: five minutes, which is several missed reports for a phone.
 	OfflineAfter time.Duration
+	// TileUpstreams are the basemap tile sources this service fetches for the browser, in
+	// order. Empty means DefaultTileUpstreams. They are fetched here, not by the browser,
+	// because a network that cannot reach the tile hosts can still reach us.
+	TileUpstreams []TileUpstream
+	// Tiles is the client used for those fetches. Nil means a client with a timeout.
+	Tiles *http.Client
+
+	tileCache *tileCache
 
 	mu      sync.Mutex
 	windows map[string]*window
@@ -114,8 +122,15 @@ func (s *Server) Handler() http.Handler {
 	if s.OfflineAfter == 0 {
 		s.OfflineAfter = 5 * time.Minute
 	}
+	if len(s.TileUpstreams) == 0 {
+		s.TileUpstreams = DefaultTileUpstreams
+	}
+	if s.tileCache == nil {
+		s.tileCache = newTileCache(2048)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.health)
+	mux.HandleFunc("GET /tiles/{z}/{x}/{y}", s.tile)
 	mux.HandleFunc("/api/ingest/osmand", s.osmand)
 	mux.HandleFunc("/api/positions/latest", s.latest)
 	mux.HandleFunc("/api/devices/status", s.deviceStatus)

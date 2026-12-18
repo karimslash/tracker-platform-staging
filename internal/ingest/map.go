@@ -36,12 +36,34 @@ var mapTmpl = template.Must(template.New("map").Parse(`<!doctype html>
   .state.err{color:#f87171}
   .dot{width:14px;height:14px;border-radius:50%;background:#38bdf8;border:3px solid #0ea5e9;
        box-shadow:0 0 0 6px rgba(56,189,248,.25)}
+  /* Narrow screens: the panel becomes a bottom sheet, so it never covers the map it
+     describes. Collapsed it is one bar; open it takes at most half the screen. */
+  .sheet-bar{display:none}
+  @media (max-width:640px){
+    .panel{top:auto;bottom:0;right:0;left:0;min-width:0;padding:0;
+           border-radius:14px 14px 0 0;max-height:50vh;display:flex;flex-direction:column}
+    .panel-body{display:none;overflow-y:auto;padding:0 14px 12px}
+    .panel.open .panel-body{display:block}
+    .sheet-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+               background:transparent;border:0;color:#e2e8f0;font:inherit;font-size:13px;
+               padding:12px 14px;cursor:pointer;text-align:right}
+    .sheet-bar .chev{transition:transform .2s;color:#94a3b8}
+    .panel.open .sheet-bar .chev{transform:rotate(180deg)}
+    .basemap{bottom:auto;top:12px;right:12px;left:12px;max-width:none}
+  }
 </style>
 </head>
 <body>
 <div id="map"></div>
 <div id="basemap" class="basemap" hidden></div>
-<div class="panel">
+<div class="panel" id="panel">
+  <button class="sheet-bar" id="sheetBar" type="button" aria-expanded="false" aria-controls="panelBody">
+    <span id="barDev">—</span>
+    <span id="barSpd">—</span>
+    <span id="barState">—</span>
+    <span class="chev">▾</span>
+  </button>
+  <div class="panel-body" id="panelBody">
   <h1>الموقع الحالي</h1>
   <div class="row"><span>الجهاز</span><b id="dev">—</b></div>
   <div class="row"><span>السرعة</span><b id="spd">—</b></div>
@@ -55,12 +77,21 @@ var mapTmpl = template.Must(template.New("map").Parse(`<!doctype html>
   <div class="row"><span>انقطاعات</span><b id="gaps">—</b></div>
   <div class="row"><span>الإحداثيات</span><b id="ll">—</b></div>
   <div class="state" id="state">جارٍ التحميل…</div>
+  </div>
 </div>
 <script>
 const params = new URLSearchParams(location.search);
 const token = params.get("token") || "";
 const device = params.get("device") || "karim-phone";
 const refreshMs = 5000;
+
+// On a phone the panel is a bottom sheet: a compact bar with device, speed and state, tapped
+// to open. Collapsed it covers nothing; open it takes at most half the height.
+const panelEl = document.getElementById("panel");
+document.getElementById("sheetBar").addEventListener("click", () => {
+  const open = panelEl.classList.toggle("open");
+  document.getElementById("sheetBar").setAttribute("aria-expanded", open ? "true" : "false");
+});
 
 // State first: a failure while building the map must not leave these uninitialised,
 // because the panel has to keep working even when the map does not.
@@ -70,6 +101,9 @@ let marker = null, gapMarkers = [], lastTs = 0, map = null, centered = false;
 // of tiles only covers the city it was cut from, so a device anywhere else would sit on a
 // blank canvas. The bundled Dammam tiles stay for the offline demo only.
 const BASEMAPS = [
+  { name: "خادمنا",
+    tiles: ["/tiles/{z}/{x}/{y}.png"],
+    attribution: "© OpenStreetMap contributors · Imagery © Esri, Maxar, Earthstar Geographics" },
   { name: "OpenStreetMap",
     tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
     attribution: "© OpenStreetMap contributors" },
@@ -207,7 +241,26 @@ function placeMarker(latest) {
 // Draws what was measured as a solid line and every silence as a dashed red line with a
 // label. The dashed line is never presented as a road the vehicle drove: it says how long
 // the platform heard nothing, and the panel keeps that distance out of the totals.
+function setTripNumbers(t) {
+  const legs = (t.legs || []).filter(l => (l.coords || []).length > 1);
+  const gaps = t.gaps || [];
+  if (legs.length === 0) {
+    // Nothing measured is not the same as zero metres. With no leg there is no distance to
+    // report, and a bare dash reads as a broken page rather than an honest empty state.
+    document.getElementById("dist").textContent = "لا يوجد مقطع مقيس بعد";
+    document.getElementById("avg").textContent = "لا يوجد مقطع مقيس";
+  } else {
+    document.getElementById("dist").textContent = (t.measured_m / 1000).toFixed(2) + " كم";
+    document.getElementById("avg").textContent = (t.avg_kmh || 0).toFixed(1) + " كم/س";
+  }
+  document.getElementById("gaps").textContent = gaps.length === 0
+    ? "لا يوجد" : gaps.length + " (" + (t.hidden_m / 1000).toFixed(0) + " كم غير مقيسة)";
+}
+
 function drawTrips(t) {
+  // The numbers are the point, so they are set before anything that can fail: a basemap that
+  // never finishes loading used to leave distance and average as a bare dash.
+  setTripNumbers(t);
   if (!map || !map.isStyleLoaded()) return;
   const legs = (t.legs || []).filter(l => (l.coords || []).length > 1);
   const measured = {
@@ -238,19 +291,18 @@ function drawTrips(t) {
     .setPopup(new maplibregl.Popup({ offset: 16 }).setText("لا بيانات لمدة " + g.label))
     .addTo(map));
 
-  document.getElementById("dist").textContent = (t.measured_m / 1000).toFixed(2) + " كم";
-  document.getElementById("avg").textContent = (t.avg_kmh || 0).toFixed(1) + " كم/س";
-  document.getElementById("gaps").textContent = (t.gaps || []).length === 0
-    ? "لا يوجد" : (t.gaps || []).length + " (" + (t.hidden_m / 1000).toFixed(0) + " كم غير مقيسة)";
 }
 
 async function refreshTrips() {
   try {
     const res = await fetch("/api/trips?limit=500&device=" + encodeURIComponent(device) +
       "&token=" + encodeURIComponent(token), { cache: "no-store" });
-    if (!res.ok) return;
+    if (!res.ok) { document.getElementById("dist").textContent = "تعذّر جلب المسافة"; return; }
     drawTrips(await res.json());
-  } catch (e) { console.warn("trips unavailable", e); }
+  } catch (e) {
+    console.warn("trips unavailable", e);
+    document.getElementById("dist").textContent = "تعذّر جلب المسافة";
+  }
 }
 
 async function tick() {
@@ -264,6 +316,8 @@ async function tick() {
     if (mine.length === 0) {
       setState("لم يصل أي موقع من " + device + " بعد.", "warn");
       document.getElementById("dev").textContent = device;
+    document.getElementById("barDev").textContent = device;
+    document.getElementById("barSpd").textContent = latest.SpeedKmh.toFixed(1) + " كم/س";
       return;
     }
     const latest = mine[0];
@@ -278,12 +332,11 @@ async function tick() {
     // so drawing is skipped until the map is ready rather than blocking the update.
     try {
       placeMarker(latest);
-      await refreshTrips();
     } catch (e) {
-      setState("تعذّر رسم النقطة: " + (e && e.message ? e.message : "خطأ"), "err");
+      // Drawing is the fragile part; the numbers below must update regardless.
       console.warn("map draw skipped", e);
-      return;
     }
+    await refreshTrips();
     document.getElementById("dev").textContent = device;
     document.getElementById("spd").textContent = latest.SpeedKmh.toFixed(1) + " كم/س";
     // Labelled, not just "lat, lon": in a right-to-left layout a bare pair of numbers reads
@@ -307,6 +360,7 @@ async function tick() {
       ? fmtSeen(Date.parse(st.row.last_seen)) : "لا يوجد تقرير مسجّل";
     const online = !!(st && st.row && st.row.online);
     document.getElementById("online").textContent = online ? "متصل" : "غير متصل";
+    document.getElementById("barState").textContent = online ? "متصل" : "غير متصل";
     if (online) setState("يستقبل الآن — تحديث كل 5 ثوانٍ. " + rule, "ok");
     else setState("غير متصل — " + fmtAge(age) + ". " + rule, "warn");
   } catch (e) {
