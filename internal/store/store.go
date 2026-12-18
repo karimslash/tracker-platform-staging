@@ -1,0 +1,160 @@
+// Package store persists what the listener accepts.
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/karim/tracker/internal/protocol"
+)
+
+// Event is anything that is not a position: logins, rejects, alerts.
+type Event struct {
+	At     time.Time `json:"at"`
+	Kind   string    `json:"kind"`
+	Device string    `json:"device"`
+	Detail string    `json:"detail"`
+}
+
+// Store is the only interface the listener knows. Swapping the file store for Postgres
+// is a constructor change, nothing else.
+type Store interface {
+	SavePosition(ctx context.Context, p protocol.Position, device protocol.Device) error
+	SaveEvent(ctx context.Context, e Event) error
+	Counts() (positions int64, events int64)
+	Recent(limit int) []protocol.Position
+	Close() error
+}
+
+type fileStore struct {
+	mu        sync.Mutex
+	posFile   *os.File
+	evFile    *os.File
+	positions int64
+	events    int64
+	ring      []protocol.Position
+	ringSize  int
+}
+
+// OpenFile opens an append-only store. Each line is one JSON record, so a crash loses
+// at most the line being written and the file stays readable with ordinary tools.
+func OpenFile(dir string, ringSize int) (Store, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	pf, err := os.OpenFile(dir+"/positions.jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	ef, err := os.OpenFile(dir+"/events.jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	return &fileStore{posFile: pf, evFile: ef, ringSize: ringSize}, nil
+}
+
+func (s *fileStore) SavePosition(_ context.Context, p protocol.Position, d protocol.Device) error {
+	rec := struct {
+		protocol.Position
+		Plate string `json:"plate"`
+		At    string `json:"at"`
+	}{Position: p, Plate: d.Plate, At: time.Now().UTC().Format(time.RFC3339Nano)}
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.posFile.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	s.positions++
+	s.ring = append(s.ring, p)
+	if len(s.ring) > s.ringSize {
+		s.ring = s.ring[len(s.ring)-s.ringSize:]
+	}
+	return nil
+}
+
+func (s *fileStore) SaveEvent(_ context.Context, e Event) error {
+	line, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.evFile.Write(append(line, '\n')); err != nil {
+		return err
+	}
+	s.events++
+	return nil
+}
+
+func (s *fileStore) Counts() (int64, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.positions, s.events
+}
+
+func (s *fileStore) Recent(limit int) []protocol.Position {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit > len(s.ring) {
+		limit = len(s.ring)
+	}
+	out := make([]protocol.Position, limit)
+	copy(out, s.ring[len(s.ring)-limit:])
+	return out
+}
+
+func (s *fileStore) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err1 := s.posFile.Close()
+	err2 := s.evFile.Close()
+	if err1 != nil {
+		return err1
+	}
+	return err2
+}
+
+// Memory is used by tests: same contract, no disk.
+type Memory struct {
+	mu        sync.Mutex
+	Positions []protocol.Position
+	Events    []Event
+}
+
+func (m *Memory) SavePosition(_ context.Context, p protocol.Position, _ protocol.Device) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Positions = append(m.Positions, p)
+	return nil
+}
+
+func (m *Memory) SaveEvent(_ context.Context, e Event) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Events = append(m.Events, e)
+	return nil
+}
+
+func (m *Memory) Counts() (int64, int64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return int64(len(m.Positions)), int64(len(m.Events))
+}
+
+func (m *Memory) Recent(limit int) []protocol.Position {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if limit > len(m.Positions) {
+		limit = len(m.Positions)
+	}
+	return append([]protocol.Position(nil), m.Positions[len(m.Positions)-limit:]...)
+}
+
+func (m *Memory) Close() error { return nil }
