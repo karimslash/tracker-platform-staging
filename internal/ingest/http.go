@@ -1,0 +1,260 @@
+package ingest
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/karim/tracker/internal/protocol"
+	"github.com/karim/tracker/internal/store"
+)
+
+// Server is the HTTP face of the platform: the device ingestion endpoint, a health
+// check, and a small read endpoint used to prove that a report was stored.
+type Server struct {
+	Reg   *protocol.Registry
+	Store store.Store
+	Log   *slog.Logger
+	Token string // bearer token for read endpoints; empty means reads are closed
+	Now   func() time.Time
+
+	mu      sync.Mutex
+	windows map[string]*window
+}
+
+type window struct {
+	start time.Time
+	count int
+}
+
+// allow is a fixed-window limiter: cheap, predictable, and enough to stop one client
+// from filling the database or a script from guessing device ids.
+func (s *Server) allow(ip string, limit int, now time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.windows == nil {
+		s.windows = map[string]*window{}
+	}
+	w := s.windows[ip]
+	if w == nil || now.Sub(w.start) >= time.Minute {
+		s.windows[ip] = &window{start: now, count: 1}
+		return true
+	}
+	w.count++
+	return w.count <= limit
+}
+
+func clientIP(r *http.Request) string {
+	// Render and every other proxy put the caller in X-Forwarded-For; the left-most
+	// entry is the client. Fall back to the socket address when there is no proxy.
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		if i := strings.IndexByte(xff, ','); i > 0 {
+			return strings.TrimSpace(xff[:i])
+		}
+		return strings.TrimSpace(xff)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func (s *Server) authorized(r *http.Request) bool {
+	if s.Token == "" {
+		return false
+	}
+	got := r.URL.Query().Get("token")
+	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
+		got = strings.TrimPrefix(h, "Bearer ")
+	}
+	return subtleEqual(got, s.Token)
+}
+
+// subtleEqual compares without an early exit, so the token cannot be guessed by timing.
+func subtleEqual(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	var diff byte
+	for i := 0; i < len(a); i++ {
+		diff |= a[i] ^ b[i]
+	}
+	return diff == 0
+}
+
+// Handler wires the routes. Kept explicit: one place to see every way in.
+func (s *Server) Handler() http.Handler {
+	if s.Now == nil {
+		s.Now = time.Now
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", s.health)
+	mux.HandleFunc("/api/ingest/osmand", s.osmand)
+	mux.HandleFunc("/api/positions/latest", s.latest)
+	mux.HandleFunc("/", s.page)
+	return mux
+}
+
+func (s *Server) health(w http.ResponseWriter, _ *http.Request) {
+	pos, ev := s.Store.Counts()
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "positions": pos, "events": ev})
+}
+
+func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
+	now := s.Now().UTC()
+	if !s.allow(clientIP(r), 120, now) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+	case http.MethodPost:
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, "malformed form", http.StatusBadRequest)
+			return
+		}
+	default:
+		w.Header().Set("Allow", "GET, POST")
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	vals := r.URL.Query()
+	if r.Method == http.MethodPost {
+		for k, v := range r.PostForm {
+			vals[k] = v
+		}
+	}
+
+	reading, err := ParseOsmAnd(vals, now)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, ErrNoDevice) {
+			status = http.StatusUnauthorized
+		}
+		s.Log.Warn("osmand rejected", "err", err, "ip", clientIP(r))
+		http.Error(w, err.Error(), status)
+		return
+	}
+
+	device, ok := s.Reg.Get(reading.DeviceID)
+	if !ok {
+		// An unregistered device learns only that it is refused, never which ids exist.
+		s.Log.Warn("osmand unknown device", "device", reading.DeviceID, "ip", clientIP(r))
+		http.Error(w, "unknown device", http.StatusUnauthorized)
+		return
+	}
+
+	p := protocol.Position{
+		Protocol:  "osmand",
+		DeviceID:  reading.DeviceID,
+		Lat:       reading.Lat,
+		Lon:       reading.Lon,
+		SpeedKmh:  reading.SpeedKmh,
+		Course:    reading.Course,
+		Valid:     true,
+		Timestamp: reading.Timestamp,
+		Raw:       []byte(r.URL.RawQuery),
+	}
+	if err := s.Store.SavePosition(r.Context(), p, device); err != nil {
+		s.Log.Error("osmand store failed", "err", err, "device", device.Plate)
+		http.Error(w, "store failed", http.StatusInternalServerError)
+		return
+	}
+	s.Log.Info("osmand stored", "device", device.Plate, "lat", p.Lat, "lon", p.Lon, "speed", p.SpeedKmh)
+	// Traccar answers with the number of records it accepted; clients log this value.
+	fmt.Fprint(w, "1")
+}
+
+func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
+	if !s.authorized(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !s.allow(clientIP(r), 60, s.Now()) {
+		http.Error(w, "too many requests", http.StatusTooManyRequests)
+		return
+	}
+	limit := 20
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"positions": s.Store.Recent(limit)})
+}
+
+var pageTmpl = template.Must(template.New("page").Parse(`<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>منصة التتبّع — حالة الخدمة</title>
+<style>
+body{font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:24px}
+h1{font-size:20px;margin:0 0 4px}p.sub{color:#94a3b8;margin:0 0 20px;font-size:14px}
+.grid{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:12px 16px;min-width:120px}
+.card b{display:block;font-size:22px;color:#38bdf8}
+.card span{font-size:12px;color:#94a3b8}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:6px 8px;border-bottom:1px solid #334155;text-align:right}
+th{color:#94a3b8;font-weight:500}
+code{background:#0b1220;padding:1px 5px;border-radius:4px;font-size:12px}
+.note{color:#94a3b8;font-size:13px;margin-top:16px}
+</style></head><body>
+<h1>منصة التتبّع — الخدمة تعمل</h1>
+<p class="sub">هذه صفحة التشخيص: تستقبل تقارير الأجهزة على <code>/api/ingest/osmand</code>.</p>
+<div class="grid">
+<div class="card"><b>{{.Positions}}</b><span>موقع مخزَّن</span></div>
+<div class="card"><b>{{.Events}}</b><span>حدث</span></div>
+<div class="card"><b>{{.Devices}}</b><span>جهاز مسجَّل</span></div>
+</div>
+{{if .Rows}}
+<table><tr><th>الجهاز</th><th>خط العرض</th><th>خط الطول</th><th>السرعة كم/س</th><th>وقت الجهاز</th></tr>
+{{range .Rows}}<tr><td>{{.Device}}</td><td>{{printf "%.5f" .Lat}}</td><td>{{printf "%.5f" .Lon}}</td><td>{{printf "%.1f" .Speed}}</td><td>{{.At}}</td></tr>{{end}}
+</table>
+{{else}}
+<p class="note">لا مواقع معروضة. افتح الصفحة بصلاحية القراءة <code>/ ?token=…</code> لترى آخر المواقع.</p>
+{{end}}
+<p class="note">آخر تحديث: {{.Now}}</p>
+</body></html>`))
+
+func (s *Server) page(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+	pos, ev := s.Store.Counts()
+	data := struct {
+		Positions, Events int64
+		Devices           int
+		Rows              []map[string]any
+		Now               string
+	}{Positions: pos, Events: ev, Devices: s.Reg.Len(), Now: s.Now().UTC().Format("2006-01-02 15:04:05 UTC")}
+	if s.authorized(r) {
+		for _, p := range s.Store.Recent(20) {
+			data.Rows = append(data.Rows, map[string]any{
+				"Device": p.DeviceID, "Lat": p.Lat, "Lon": p.Lon, "Speed": p.SpeedKmh,
+				"At": time.Unix(p.Timestamp, 0).UTC().Format("2006-01-02 15:04:05"),
+			})
+		}
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := pageTmpl.Execute(w, data); err != nil {
+		s.Log.Error("page render", "err", err)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}

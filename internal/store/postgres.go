@@ -1,0 +1,120 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"fmt"
+	"sync"
+	"time"
+
+	_ "github.com/lib/pq"
+
+	"github.com/karim/tracker/internal/protocol"
+)
+
+//go:embed schema.sql
+var schema string
+
+type pgStore struct {
+	db       *sql.DB
+	mu       sync.Mutex
+	posCount int64
+	evCount  int64
+}
+
+// OpenPostgres connects, applies the schema and returns a Store. The listener and the
+// HTTP server both use it; neither knows which store it holds.
+func OpenPostgres(ctx context.Context, dsn string) (Store, error) {
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: %w", err)
+	}
+	db.SetMaxOpenConns(8)
+	db.SetMaxIdleConns(4)
+	db.SetConnMaxLifetime(30 * time.Minute)
+
+	pingCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := db.PingContext(pingCtx); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("postgres: cannot connect: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("postgres: schema: %w", err)
+	}
+	s := &pgStore{db: db}
+	// Counters are read once and then kept in memory: /healthz must never turn into a
+	// COUNT(*) over a table that grows forever.
+	_ = db.QueryRowContext(ctx, `SELECT count(*) FROM positions`).Scan(&s.posCount)
+	_ = db.QueryRowContext(ctx, `SELECT count(*) FROM events`).Scan(&s.evCount)
+	return s, nil
+}
+
+func (s *pgStore) SavePosition(ctx context.Context, p protocol.Position, d protocol.Device) error {
+	ref := d.IMEI
+	if ref == "" {
+		ref = p.DeviceID
+	}
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO positions (device_imei, device_ref, protocol, lat, lon, speed_kmh, course,
+		                       sats, valid, ignition, device_ts, raw)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		ref, p.DeviceID, p.Protocol, p.Lat, p.Lon, p.SpeedKmh, p.Course,
+		p.Sats, p.Valid, p.Ignition, time.Unix(p.Timestamp, 0).UTC(), p.Raw)
+	if err != nil {
+		return fmt.Errorf("postgres: save position: %w", err)
+	}
+	s.mu.Lock()
+	s.posCount++
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *pgStore) SaveEvent(ctx context.Context, e Event) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO events (at, kind, device_ref, detail) VALUES ($1,$2,$3,$4)`,
+		e.At.UTC(), e.Kind, e.Device, e.Detail)
+	if err != nil {
+		return fmt.Errorf("postgres: save event: %w", err)
+	}
+	s.mu.Lock()
+	s.evCount++
+	s.mu.Unlock()
+	return nil
+}
+
+func (s *pgStore) Counts() (int64, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.posCount, s.evCount
+}
+
+// Recent reads the newest positions from the database rather than from memory, so it is
+// still correct after a restart. The interface has no error to report, so a failed read
+// returns nothing and the caller's page simply shows no rows.
+func (s *pgStore) Recent(limit int) []protocol.Position {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT protocol, device_ref, lat, lon, speed_kmh, course, sats, valid, ignition,
+		       extract(epoch FROM device_ts)::bigint
+		FROM positions ORDER BY received_at DESC LIMIT $1`, limit)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []protocol.Position
+	for rows.Next() {
+		var p protocol.Position
+		if err := rows.Scan(&p.Protocol, &p.DeviceID, &p.Lat, &p.Lon, &p.SpeedKmh, &p.Course,
+			&p.Sats, &p.Valid, &p.Ignition, &p.Timestamp); err != nil {
+			return nil
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func (s *pgStore) Close() error { return s.db.Close() }

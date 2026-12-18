@@ -9,8 +9,12 @@ import (
 
 // Device is a tracker we are willing to accept data from. Anything not in the registry
 // is refused at login: an unknown IMEI is either a typo or an impersonation attempt.
+//
+// ID is the name an HTTP device uses for itself (Traccar Client sends whatever string the
+// user typed). IMEI stays the hardware identity for TCP protocols. A device can carry both.
 type Device struct {
 	IMEI  string `json:"imei"`
+	ID    string `json:"id,omitempty"`
 	Plate string `json:"plate"`
 	Model string `json:"model"`
 	Owner string `json:"owner"`
@@ -25,10 +29,17 @@ func NewRegistry() *Registry {
 	return &Registry{devices: map[string]Device{}}
 }
 
+// Add indexes the device under both identities, so a TCP login and an HTTP report from
+// the same unit resolve to one record.
 func (r *Registry) Add(d Device) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.devices[d.IMEI] = d
+	if d.IMEI != "" {
+		r.devices[d.IMEI] = d
+	}
+	if d.ID != "" {
+		r.devices[d.ID] = d
+	}
 }
 
 func (r *Registry) Get(imei string) (Device, bool) {
@@ -62,7 +73,7 @@ func LoadRegistry(path string) (*Registry, error) {
 		}
 		r.Add(d)
 	}
-	if r.Len() == 0 {
+	if len(list) == 0 {
 		return nil, fmt.Errorf("registry: %s contains no devices", path)
 	}
 	return r, nil

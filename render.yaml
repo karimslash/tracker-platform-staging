@@ -1,0 +1,19 @@
+# Render blueprint for the free staging service. Sign in with GitHub, point Render at this
+# repository, and it reads this file. No card: the free plan is chosen here.
+services:
+  - type: web
+    name: tracker-api
+    runtime: docker
+    dockerfilePath: ./deploy/Dockerfile.web
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: API_TOKEN
+        generateValue: true
+      - key: DEVICES
+        value: deploy/devices.json
