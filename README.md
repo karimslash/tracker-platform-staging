@@ -74,6 +74,38 @@ Phase 2 adds Teltonika Codec 8 next to GT06. The shape is fixed by design: a dec
 that turns a byte stream into `protocol.Position`, registered by name, with its own
 golden frames in `testdata/`. The server never learns a protocol name.
 
+## The map page and the read token
+
+The map page is one static file, `internal/ingest/web/index.html`. The service serves it at
+`/map` and it is also published as its own site (https://karimslash.github.io/tracker-map/),
+so it opens even when the API is asleep or down. Every call goes to the API by absolute URL,
+the page says plainly when the API does not answer, and it retries on a backoff.
+
+Reading positions requires `API_TOKEN`. The page sends it as an `Authorization: Bearer`
+header, never in a URL: URLs end up in logs, proxies, browser history and screenshots, and
+this token is a key to real location history. The link to give someone carries it in the
+fragment, which a browser never sends to a server:
+
+```
+https://karimslash.github.io/tracker-map/#token=<API_TOKEN>&device=<device id>
+```
+
+### Rotating the read token
+
+Rotate it if a link has been pasted somewhere you do not control, shared, or photographed.
+
+1. Generate a new one: `openssl rand -hex 16`.
+2. Render dashboard, service `tracker-api`, Environment, edit `API_TOKEN`, then
+   "Save, rebuild, and deploy". The service restarts with the new value.
+3. Check both directions: the old token must be refused and the new one accepted.
+   ```
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer <old>' https://tracker-api-2dee.onrender.com/api/positions/latest
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer <new>' https://tracker-api-2dee.onrender.com/api/positions/latest
+   ```
+   Expect `401` then `200`.
+4. Hand out the new link in the fragment form above. The old link stops working the moment
+   the service restarts, which is the point.
+
 ## Security
 
 See `SECURITY.md`. Every rule there names the test that enforces it.
