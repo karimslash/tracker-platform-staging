@@ -256,7 +256,13 @@ func TestPanelPageIsAShellWithNoSecrets(t *testing.T) {
 		t.Fatalf("panel = %d", rec.Code)
 	}
 	page := rec.Body.String()
-	for _, want := range []string{"لوحة المتابعة", "/api/login", "/api/my/devices", "sessionStorage"} {
+	for _, want := range []string{
+		"لوحة المتابعة", "/api/login", "/api/my/devices", "sessionStorage",
+		"white-space:nowrap",       // the status chip cannot break into two words
+		"@media (max-width:520px)", // and the row re-lays out on a phone
+		"آخر ظهور",                 // every row says when the device was last heard from
+		"لم يرسل أي موقع بعد",      // and says so plainly when it never has
+	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("panel is missing %q", want)
 		}

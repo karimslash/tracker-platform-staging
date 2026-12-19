@@ -22,11 +22,21 @@
   .msg{font-size:13px;margin-top:12px;padding:8px 10px;border-radius:9px;background:#1e293b;color:#94a3b8}
   .msg.err{color:#f87171}
   .msg.ok{color:#4ade80}
-  .row{display:flex;justify-content:space-between;gap:12px;align-items:center;
+  .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 12px;align-items:center;
        padding:12px 0;border-bottom:1px solid #1e293b;font-size:14px}
   .row:last-child{border-bottom:0}
-  .row .meta{color:#94a3b8;font-size:12px}
-  .badge{font-size:12px;padding:2px 8px;border-radius:999px;background:#1e293b;color:#cbd5e1}
+  .row .main{flex:1 1 190px;min-width:0}
+  .row .name{overflow-wrap:anywhere}
+  .row .meta{color:#94a3b8;font-size:12px;margin-top:3px;overflow-wrap:anywhere}
+  .row .seen{color:#cbd5e1;font-size:12px;margin-top:3px}
+  .row .side{display:flex;align-items:center;gap:10px;flex:0 0 auto;white-space:nowrap}
+  /* A status chip must never break in two: "غير متصل" wrapped reads as "غير" and "متصل",
+     which looks like the device is both at once. */
+  .badge{font-size:12px;padding:3px 10px;border-radius:999px;background:#1e293b;color:#cbd5e1;
+         white-space:nowrap;flex:0 0 auto}
+  @media (max-width:520px){
+    .row .side{width:100%;justify-content:flex-start;gap:14px}
+  }
   .badge.on{background:#052e1b;color:#4ade80}
   .badge.off{background:#2a1a06;color:#fbbf24}
   .caps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
@@ -138,6 +148,25 @@ function renderMe() {
   }
 }
 
+// Arabic age, so "غير متصل" is not the only thing a row says. The clock time matters as much
+// as the age: "آخر ظهور 01:05" tells him when the vehicle stopped talking, "قبل 15 ساعة" tells
+// him how long ago that was.
+function fmtAge(seconds) {
+  if (seconds < 0) return "";
+  if (seconds < 60) return "قبل " + Math.round(seconds) + " ثانية";
+  if (seconds < 3600) return "قبل " + Math.round(seconds / 60) + " دقيقة";
+  if (seconds < 86400) return "قبل " + Math.round(seconds / 3600) + " ساعة";
+  return "قبل " + Math.round(seconds / 86400) + " يوم";
+}
+
+function lastSeenText(d) {
+  if (!d.last_seen || d.age_seconds < 0) return "لم يرسل أي موقع بعد";
+  const at = new Date(d.last_seen);
+  const hh = String(at.getHours()).padStart(2, "0");
+  const mm = String(at.getMinutes()).padStart(2, "0");
+  return "آخر ظهور " + hh + ":" + mm + " — " + fmtAge(d.age_seconds);
+}
+
 async function loadDevices() {
   const res = await call("/api/my/devices");
   const box = $("devices");
@@ -152,28 +181,34 @@ async function loadDevices() {
   list.forEach(d => {
     const row = document.createElement("div");
     row.className = "row";
-    const left = document.createElement("div");
+    const main = document.createElement("div");
+    main.className = "main";
     const name = document.createElement("div");
+    name.className = "name";
     name.textContent = d.id + (d.plate ? " — " + d.plate : "");
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.textContent = [d.model, d.company, d.group].filter(Boolean).join(" · ");
-    left.appendChild(name);
-    left.appendChild(meta);
-    const right = document.createElement("div");
+    const seen = document.createElement("div");
+    seen.className = "seen";
+    seen.textContent = lastSeenText(d);
+    main.appendChild(name);
+    main.appendChild(meta);
+    main.appendChild(seen);
+    const side = document.createElement("div");
+    side.className = "side";
     const badge = document.createElement("span");
     badge.className = "badge " + (d.online ? "on" : "off");
     badge.textContent = d.online ? "متصل" : "غير متصل";
-    right.appendChild(badge);
+    side.appendChild(badge);
     if ((me.capabilities || []).includes("positions.view")) {
       const link = document.createElement("a");
       link.href = "https://karimslash.github.io/tracker-map/#device=" + encodeURIComponent(d.id);
       link.textContent = "خريطة";
-      link.style.marginInlineStart = "10px";
-      right.appendChild(link);
+      side.appendChild(link);
     }
-    row.appendChild(left);
-    row.appendChild(right);
+    row.appendChild(main);
+    row.appendChild(side);
     box.appendChild(row);
   });
 }
