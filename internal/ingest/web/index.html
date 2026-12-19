@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- The link to this page carries a credential for someone's real location history, so the
+     page asks the browser to send no referrer anywhere and to keep itself out of indexes and
+     previews. There are deliberately no social-preview tags of any kind: a preview scraper
+     would read them, and a preview is a copy of the link in someone else's system. -->
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
 <title>الموقع الحالي</title>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -75,14 +81,34 @@
 </div>
 <script>
 const params = new URLSearchParams(location.search);
-const token = params.get("token") || "";
-const device = params.get("device") || "karim-phone";
+const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
 
-// The API lives on its own host now: the page is published as a static site, so every call
-// is absolute. ?api= overrides the host, which is how a staging API is tried without editing
-// this file. Nothing below assumes the API is up: a free instance sleeps, and the page has to
-// stay honest and recover on its own when it wakes.
-const API = (params.get("api") || "https://tracker-api-2dee.onrender.com").replace(/\/$/, "");
+// The token is a bearer credential for his location history, so it is read and then removed
+// from the address bar. The fragment is preferred because a fragment is never sent to a
+// server: it cannot land in the static host's logs and it does not travel in a link preview.
+// The query string is still accepted for older links, and sessionStorage keeps a reload
+// working once the address bar has been cleaned.
+const token = hash.get("token") || params.get("token") || sessionStorage.getItem("tracker_token") || "";
+const device = hash.get("device") || params.get("device") || "karim-phone";
+if (token) {
+  try { sessionStorage.setItem("tracker_token", token); } catch (e) { /* private mode */ }
+  const clean = location.pathname + "?device=" + encodeURIComponent(device);
+  history.replaceState(null, "", clean);
+}
+
+// One fixed API origin. There is deliberately no override: this link carries a credential,
+// and a page that can be pointed at another host is a page that can be made to send the
+// credential there. Nothing below assumes the API is up: a free instance sleeps, and the page
+// stays honest and recovers on its own when it wakes.
+const API = "https://tracker-api-2dee.onrender.com";
+
+// The token travels in the Authorization header, never in a URL: URLs end up in logs,
+// proxies, browser history and screenshots, and this one is a key to real location data.
+function apiFetch(path) {
+  const init = { cache: "no-store" };
+  if (token) init.headers = { Authorization: "Bearer " + token };
+  return fetch(API + path, init);
+}
 const refreshMs = 5000;
 // A sleeping free instance can take a minute to wake, so retries back off instead of
 // hammering it, and the page says how long it will wait.
@@ -295,7 +321,7 @@ function fmtSeen(tsMs) {
 // device, and the page repeats both. A hardcoded copy here would drift from the server.
 async function refreshStatus() {
   try {
-    const res = await fetch(API + "/api/devices/status?token=" + encodeURIComponent(token), { cache: "no-store" });
+    const res = await apiFetch("/api/devices/status");
     if (!res.ok) return null;
     const data = await res.json();
     const row = (data.devices || []).find(d => d.device === device);
@@ -371,8 +397,7 @@ function drawTrips(t) {
 
 async function refreshTrips() {
   try {
-    const res = await fetch(API + "/api/trips?limit=500&device=" + encodeURIComponent(device) +
-      "&token=" + encodeURIComponent(token), { cache: "no-store" });
+    const res = await apiFetch("/api/trips?limit=500&device=" + encodeURIComponent(device));
     if (!res.ok) { document.getElementById("dist").textContent = "تعذّر جلب المسافة"; return; }
     drawTrips(await res.json());
   } catch (e) {
@@ -382,9 +407,9 @@ async function refreshTrips() {
 }
 
 async function tick() {
-  if (!token) { setState("الرابط لا يحتوي على رمز القراءة. أضف ?token=…", "err"); return; }
+  if (!token) { setState("الرابط لا يحتوي على رمز القراءة. اطلب رابطًا جديدًا.", "err"); return; }
   try {
-    const res = await fetch(API + "/api/positions/latest?limit=200&token=" + encodeURIComponent(token), { cache: "no-store" });
+    const res = await apiFetch("/api/positions/latest?limit=200");
     if (res.status === 401) { setState("الرمز غير صحيح. تحقق من رابط الصفحة.", "err"); return; }
     if (!res.ok) { waitForService("الخدمة لم تُجب (" + res.status + ")."); return; }
     const data = await res.json();

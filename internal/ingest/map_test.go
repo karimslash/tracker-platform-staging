@@ -155,3 +155,56 @@ func TestMapPageHasWakeControl(t *testing.T) {
 		}
 	}
 }
+
+// The link to this page carries a credential for real location history. It must not be
+// echoed into the page, must not be sendable to another host, must not travel in a URL the
+// API sees, and the page must ask for no referrer and no preview.
+func TestMapPageKeepsTheTokenOutOfUrlsAndPreviews(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	page := rec.Body.String()
+
+	if strings.Contains(page, "secret-token") {
+		t.Fatal("the page echoes the read token into the HTML")
+	}
+	for _, want := range []string{
+		`name="referrer" content="no-referrer"`, // no Referer to unpkg or any tile host
+		"noindex",                               // no search index, no archive
+		"history.replaceState",                  // the token leaves the address bar
+		"sessionStorage",                        // a reload still works after cleaning it
+		`Authorization: "Bearer "`,              // the token travels in a header, not a URL
+		`location.hash`,                         // the fragment is the preferred carrier
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page is missing %q", want)
+		}
+	}
+	for _, forbidden := range []string{`property="og:`, `name="twitter:`, `params.get("api")`} {
+		if strings.Contains(page, forbidden) {
+			t.Fatalf("page contains %q, which can leak or redirect the credential", forbidden)
+		}
+	}
+}
+
+// The header is the only place the token should need to be, so it must be enough on its own.
+func TestBearerTokenWorksForReads(t *testing.T) {
+	s, mem := newTestServer(t)
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 30.76, Lon: 31.34}, protocol.Device{})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/positions/latest", nil)
+	req.Header.Set("Authorization", "Bearer secret-token")
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bearer read = %d, want 200", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/positions/latest", nil)
+	req.Header.Set("Authorization", "Bearer wrong-token")
+	rec = httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong bearer = %d, want 401", rec.Code)
+	}
+}
