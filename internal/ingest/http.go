@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/karim/tracker/internal/auth"
 	"github.com/karim/tracker/internal/protocol"
 	"github.com/karim/tracker/internal/store"
 	"github.com/karim/tracker/internal/trip"
@@ -46,6 +47,8 @@ type Server struct {
 	TileUpstreams []TileUpstream
 	// Tiles is the client used for those fetches. Nil means a client with a timeout.
 	Tiles *http.Client
+	// Auth holds people and sessions. Nil means the embedded staging accounts.
+	Auth auth.Store
 	// CORSOrigins are the browser origins allowed to read this API. The map page is
 	// published as a static site on another host, so it has to be named here; the token is
 	// still required for every read, so an origin alone is not a way in.
@@ -126,6 +129,13 @@ func (s *Server) Handler() http.Handler {
 	if s.OfflineAfter == 0 {
 		s.OfflineAfter = 5 * time.Minute
 	}
+	if s.Auth == nil {
+		if users, err := auth.SeedUsers(); err == nil {
+			s.Auth = auth.NewMemory(users)
+		} else {
+			s.Log.Error("seed users", "err", err)
+		}
+	}
 	if len(s.TileUpstreams) == 0 {
 		s.TileUpstreams = DefaultTileUpstreams
 	}
@@ -135,6 +145,11 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", s.health)
 	mux.HandleFunc("GET /tiles/{z}/{x}/{y}", s.tile)
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("GET /api/me", s.me)
+	mux.HandleFunc("GET /api/my/devices", s.myDevices)
+	mux.HandleFunc("GET /panel", s.panelPage)
 	mux.HandleFunc("/api/ingest/osmand", s.osmand)
 	mux.HandleFunc("/api/positions/latest", s.latest)
 	mux.HandleFunc("/api/devices/status", s.deviceStatus)
@@ -287,8 +302,13 @@ func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	u, _ := s.caller(r)
+	if u == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !u.Can(auth.CapPositions) {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	if !s.storageReady() {
@@ -305,16 +325,28 @@ func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 			limit = n
 		}
 	}
-	positions := s.Store.Recent(limit)
+	// Asking for a device you may not see is answered as if it did not exist: a 403 would
+	// confirm the id belongs to someone else.
 	if want := r.URL.Query().Get("device"); want != "" {
-		kept := positions[:0]
-		for _, p := range positions {
-			if p.DeviceID == want {
-				kept = append(kept, p)
-			}
+		d, ok := s.Reg.Get(want)
+		if !ok || !visibleDevice(u, d) {
+			http.Error(w, "device not found", http.StatusNotFound)
+			return
 		}
-		positions = kept
 	}
+	positions := s.Store.Recent(limit)
+	kept := positions[:0]
+	for _, p := range positions {
+		d, ok := s.Reg.Get(p.DeviceID)
+		if !ok || !visibleDevice(u, d) {
+			continue
+		}
+		if want := r.URL.Query().Get("device"); want != "" && p.DeviceID != want {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	positions = kept
 	writeJSON(w, http.StatusOK, map[string]any{"positions": positions})
 }
 
@@ -322,8 +354,13 @@ func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 // measured, and where the vehicle disappeared. Distance and average speed come back
 // computed over measured segments only.
 func (s *Server) trips(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	u, _ := s.caller(r)
+	if u == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if !u.Can(auth.CapTrips) {
+		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	if !s.allow(clientIP(r), 60, s.Now()) {
@@ -341,12 +378,22 @@ func (s *Server) trips(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	want := r.URL.Query().Get("device")
+	if want != "" {
+		d, ok := s.Reg.Get(want)
+		if !ok || !visibleDevice(u, d) {
+			http.Error(w, "device not found", http.StatusNotFound)
+			return
+		}
+	}
 	positions := s.Store.Recent(limit)
 	points := make([]trip.Point, 0, len(positions))
 	// Recent is newest first; the builder needs oldest first.
 	for i := len(positions) - 1; i >= 0; i-- {
 		p := positions[i]
 		if want != "" && p.DeviceID != want {
+			continue
+		}
+		if d, ok := s.Reg.Get(p.DeviceID); !ok || !visibleDevice(u, d) {
 			continue
 		}
 		points = append(points, trip.Point{Lat: p.Lat, Lon: p.Lon,

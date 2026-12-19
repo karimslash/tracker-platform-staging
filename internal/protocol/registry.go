@@ -18,6 +18,10 @@ type Device struct {
 	Plate string `json:"plate"`
 	Model string `json:"model"`
 	Owner string `json:"owner"`
+	// Company and Group are what permissions are scoped to. Owner is a display name and
+	// nothing else: two fleets can share an owner string and must not share visibility.
+	Company string `json:"company,omitempty"`
+	Group   string `json:"group,omitempty"`
 }
 
 type Registry struct {

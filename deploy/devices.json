@@ -3,50 +3,66 @@
     "imei": "869999000000101",
     "plate": "ر ط ب 4821",
     "model": "GT06N",
-    "owner": "demo"
+    "owner": "demo",
+    "company": "demo",
+    "group": "dammam"
   },
   {
     "imei": "869999000000102",
     "plate": "ح ك س 9137",
     "model": "GT06N",
-    "owner": "demo"
+    "owner": "demo",
+    "company": "demo",
+    "group": "dammam"
   },
   {
     "imei": "869999000000103",
     "plate": "ن م ع 2604",
     "model": "GT06E",
-    "owner": "demo"
+    "owner": "demo",
+    "company": "demo",
+    "group": "dammam"
   },
   {
     "imei": "869999000000104",
     "plate": "د ص ق 7315",
     "model": "GT06N",
-    "owner": "demo"
+    "owner": "demo",
+    "company": "demo",
+    "group": "dammam"
   },
   {
     "imei": "869999000000105",
     "plate": "ل ع ر 1548",
     "model": "GT06N",
-    "owner": "demo"
+    "owner": "demo",
+    "company": "demo",
+    "group": "dammam"
   },
   {
     "imei": "869999000000106",
     "plate": "و ن هـ 3092",
     "model": "GT06E",
-    "owner": "demo"
+    "owner": "demo",
+    "company": "demo",
+    "group": "dammam"
   },
   {
     "imei": "201032188309001",
     "id": "karim-phone",
     "plate": "PHONE-1",
     "model": "Traccar Client (Android, OsmAnd protocol)",
-    "owner": "Karim"
+    "owner": "Karim",
+    "company": "karim",
+    "group": "demo"
   },
   {
     "imei": "201032188309002",
     "id": "brother-phone",
     "plate": "PHONE-2",
     "model": "Traccar Client (Android, OsmAnd protocol)",
-    "owner": "Karim - brother in Saudi"
+    "owner": "Karim - brother in Saudi",
+    "company": "karim",
+    "group": "demo"
   }
 ]

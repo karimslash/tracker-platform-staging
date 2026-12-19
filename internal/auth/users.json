@@ -1,0 +1,78 @@
+[
+  {
+    "id": "u-admin",
+    "username": "admin",
+    "name": "مدير النظام",
+    "role": "admin",
+    "company": "",
+    "group": "",
+    "devices": [],
+    "salt": "bce27a9adec8748e5da774fce7e8fdf2",
+    "hash": "bce9968fbcf54ea7e75a1603208d707d6b8fe21a4cdc7b6b4c0acabdb7931790",
+    "iterations": 120000
+  },
+  {
+    "id": "u-manager",
+    "username": "manager",
+    "name": "مدير الشركة",
+    "role": "manager",
+    "company": "karim",
+    "group": "",
+    "devices": [],
+    "salt": "ee1041873575e319f7a4e5a2d93c3ada",
+    "hash": "d2da4053b6251ba7e944feadef8b6c22f0d1dffd1d421a2b38c96d87b182ddee",
+    "iterations": 120000
+  },
+  {
+    "id": "u-supervisor",
+    "username": "supervisor",
+    "name": "مشرف",
+    "role": "supervisor",
+    "company": "karim",
+    "group": "demo",
+    "devices": [],
+    "salt": "5bec77fa4e86c01c89d42a72450bd2b5",
+    "hash": "c35a2d2c0667617348b84631684b4d5ad2a4d0938869b64c15879e7fab9753ce",
+    "iterations": 120000
+  },
+  {
+    "id": "u-dispatcher",
+    "username": "dispatcher",
+    "name": "منسّق الحركة",
+    "role": "dispatcher",
+    "company": "karim",
+    "group": "demo",
+    "devices": [],
+    "salt": "8f09bae13bffd0e8453e3ccc3746f3a2",
+    "hash": "f7f3fc819a15c5a023d2ae4a97be4b4e5bdf3cb0f86577cdd885316a152882e2",
+    "iterations": 120000
+  },
+  {
+    "id": "u-client",
+    "username": "client",
+    "name": "عميل",
+    "role": "client",
+    "company": "karim",
+    "group": "",
+    "devices": [
+      "karim-phone"
+    ],
+    "salt": "c623149622349d0cb2fb2c40a3217cf8",
+    "hash": "1926cdf048741670392a64ac12c2e853e017ba61993ee394d1da8b3698f3c977",
+    "iterations": 120000
+  },
+  {
+    "id": "u-viewer",
+    "username": "viewer",
+    "name": "مشاهد",
+    "role": "viewer",
+    "company": "karim",
+    "group": "",
+    "devices": [
+      "karim-phone"
+    ],
+    "salt": "3e89a389b99eec7049d33d893a417087",
+    "hash": "632ee2d36a5252d74be96e47d1af20c43f5fb0a798266ae10013679f23d37807",
+    "iterations": 120000
+  }
+]

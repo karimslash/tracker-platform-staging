@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>لوحة المتابعة</title>
+<style>
+  html,body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#0f172a;color:#e2e8f0}
+  .wrap{max-width:820px;margin:0 auto;padding:24px 16px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:#94a3b8;font-size:13px;margin-bottom:18px}
+  .card{background:#111c33;border:1px solid #24314b;border-radius:14px;padding:18px;margin-bottom:14px}
+  label{display:block;font-size:13px;color:#94a3b8;margin:10px 0 4px}
+  input{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #334155;
+        background:#0b1220;color:#e2e8f0;font:inherit}
+  button{padding:11px 16px;border-radius:10px;border:0;background:#0ea5e9;color:#04202e;font:inherit;
+         font-weight:600;cursor:pointer;margin-top:14px}
+  button:disabled{opacity:.55;cursor:default}
+  button.ghost{background:#1e293b;color:#cbd5e1;border:1px solid #334155;font-weight:400}
+  .msg{font-size:13px;margin-top:12px;padding:8px 10px;border-radius:9px;background:#1e293b;color:#94a3b8}
+  .msg.err{color:#f87171}
+  .msg.ok{color:#4ade80}
+  .row{display:flex;justify-content:space-between;gap:12px;align-items:center;
+       padding:12px 0;border-bottom:1px solid #1e293b;font-size:14px}
+  .row:last-child{border-bottom:0}
+  .row .meta{color:#94a3b8;font-size:12px}
+  .badge{font-size:12px;padding:2px 8px;border-radius:999px;background:#1e293b;color:#cbd5e1}
+  .badge.on{background:#052e1b;color:#4ade80}
+  .badge.off{background:#2a1a06;color:#fbbf24}
+  .caps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .cap{font-size:12px;padding:3px 8px;border-radius:999px;background:#0b1220;border:1px solid #24314b;color:#94a3b8}
+  .hidden{display:none}
+  a{color:#38bdf8}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>لوحة المتابعة</h1>
+  <div class="sub" id="sub">سجّل الدخول لترى ما يخصّك فقط</div>
+
+  <div class="card" id="loginCard">
+    <label for="u">اسم المستخدم</label>
+    <input id="u" autocomplete="username" autocapitalize="off" spellcheck="false">
+    <label for="p">كلمة المرور</label>
+    <input id="p" type="password" autocomplete="current-password">
+    <button id="loginBtn" type="button">دخول</button>
+    <div class="msg" id="loginMsg">الجلسة تنتهي بعد ١٢ ساعة، ويتم تسجيل الخروج عند إغلاق المتصفح أو الضغط على خروج.</div>
+  </div>
+
+  <div class="card hidden" id="whoCard">
+    <div class="row">
+      <div>
+        <div id="whoName">—</div>
+        <div class="meta" id="whoRole">—</div>
+        <div class="caps" id="whoCaps"></div>
+      </div>
+      <button class="ghost" id="logoutBtn" type="button">خروج</button>
+    </div>
+  </div>
+
+  <div class="card hidden" id="devicesCard">
+    <div style="font-size:15px;margin-bottom:6px">الأجهزة المسموح لك بها</div>
+    <div class="meta" id="devicesNote"></div>
+    <div id="devices"></div>
+    <div class="msg hidden" id="devicesMsg"></div>
+  </div>
+
+  <div class="card hidden" id="adminCard">
+    <div style="font-size:15px;margin-bottom:6px">الإدارة</div>
+    <div class="meta" id="adminNote"></div>
+  </div>
+</div>
+<script>
+const API = "https://tracker-api-2dee.onrender.com";
+const KEY = "tracker_session";
+let me = null;
+
+function token() { return sessionStorage.getItem(KEY) || ""; }
+function setToken(t) { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); }
+function $(id) { return document.getElementById(id); }
+function show(el, on) { el.classList.toggle("hidden", !on); }
+function msg(el, text, kind) { el.textContent = text; el.className = "msg" + (kind ? " " + kind : ""); show(el, true); }
+
+async function call(path, opts) {
+  const init = Object.assign({ cache: "no-store", credentials: "include" }, opts || {});
+  init.headers = Object.assign({}, init.headers || {});
+  if (token()) init.headers["Authorization"] = "Bearer " + token();
+  if (init.body) init.headers["Content-Type"] = "application/json";
+  return fetch(API + path, init);
+}
+
+const ROLE_NAMES = {
+  admin: "مدير النظام", manager: "مدير الشركة", supervisor: "مشرف",
+  dispatcher: "منسّق الحركة", client: "عميل", viewer: "مشاهد"
+};
+const CAP_NAMES = {
+  "positions.view": "عرض المواقع", "trips.view": "التقارير والمسافات",
+  "commands.send": "إرسال أوامر", "users.manage": "إدارة المستخدمين",
+  "devices.manage": "إدارة الأجهزة", "tenants.manage": "إدارة الشركات"
+};
+
+async function loadMe() {
+  const res = await call("/api/me");
+  if (!res.ok) { me = null; return false; }
+  const data = await res.json();
+  me = data.user;
+  return true;
+}
+
+function renderMe() {
+  $("sub").textContent = me ? ("مسجّل باسم " + me.username) : "سجّل الدخول لترى ما يخصّك فقط";
+  show($("loginCard"), !me);
+  show($("whoCard"), !!me);
+  show($("devicesCard"), !!me);
+  if (!me) { show($("adminCard"), false); return; }
+  $("whoName").textContent = me.name || me.username;
+  const company = me.company ? (" · " + me.company) : "";
+  const group = me.group ? (" / " + me.group) : "";
+  $("whoRole").textContent = (ROLE_NAMES[me.role] || me.role) + company + group;
+  $("whoCaps").innerHTML = "";
+  (me.capabilities || []).forEach(c => {
+    const s = document.createElement("span");
+    s.className = "cap";
+    s.textContent = CAP_NAMES[c] || c;
+    $("whoCaps").appendChild(s);
+  });
+  const admin = (me.capabilities || []).some(c => c === "users.manage" || c === "devices.manage" || c === "tenants.manage");
+  show($("adminCard"), admin);
+  if (admin) {
+    const parts = [];
+    if ((me.capabilities || []).includes("users.manage")) parts.push("إدارة المستخدمين");
+    if ((me.capabilities || []).includes("devices.manage")) parts.push("إدارة الأجهزة");
+    if ((me.capabilities || []).includes("tenants.manage")) parts.push("إدارة الشركات");
+    $("adminNote").textContent = "هذه الصفحة تعرض فقط ما تسمح به صلاحياتك: " + parts.join(" · ") +
+      ". شاشات الإدارة نفسها لم تُبنَ بعد، وهذا ما ستراه هنا حين تُبنى.";
+  }
+}
+
+async function loadDevices() {
+  const res = await call("/api/my/devices");
+  const box = $("devices");
+  box.innerHTML = "";
+  if (res.status === 401) { me = null; renderMe(); return; }
+  if (!res.ok) { msg($("devicesMsg"), "تعذّر جلب الأجهزة (" + res.status + ").", "err"); return; }
+  const data = await res.json();
+  const list = data.devices || [];
+  $("devicesNote").textContent = list.length
+    ? (list.length + " جهاز · قاعدة الاتصال: " + Math.round((data.offline_after_seconds || 300) / 60) + " دقائق بلا تقرير = غير متصل")
+    : "لا يوجد جهاز مسموح لك به بعد.";
+  list.forEach(d => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const left = document.createElement("div");
+    const name = document.createElement("div");
+    name.textContent = d.id + (d.plate ? " — " + d.plate : "");
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = [d.model, d.company, d.group].filter(Boolean).join(" · ");
+    left.appendChild(name);
+    left.appendChild(meta);
+    const right = document.createElement("div");
+    const badge = document.createElement("span");
+    badge.className = "badge " + (d.online ? "on" : "off");
+    badge.textContent = d.online ? "متصل" : "غير متصل";
+    right.appendChild(badge);
+    if ((me.capabilities || []).includes("positions.view")) {
+      const link = document.createElement("a");
+      link.href = "https://karimslash.github.io/tracker-map/#device=" + encodeURIComponent(d.id);
+      link.textContent = "خريطة";
+      link.style.marginInlineStart = "10px";
+      right.appendChild(link);
+    }
+    row.appendChild(left);
+    row.appendChild(right);
+    box.appendChild(row);
+  });
+}
+
+$("loginBtn").addEventListener("click", async () => {
+  $("loginBtn").disabled = true;
+  msg($("loginMsg"), "جارٍ الدخول…");
+  try {
+    const res = await fetch(API + "/api/login", {
+      method: "POST", credentials: "include", cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("u").value.trim(), password: $("p").value })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { msg($("loginMsg"), data.error || ("تعذّر الدخول (" + res.status + ")"), "err"); return; }
+    setToken(data.token);
+    me = data.user;
+    $("p").value = "";
+    msg($("loginMsg"), "تم الدخول.", "ok");
+    renderMe();
+    await loadDevices();
+  } catch (e) {
+    msg($("loginMsg"), "لا أصل إلى الخدمة الآن. جرّب بعد قليل.", "err");
+  } finally {
+    $("loginBtn").disabled = false;
+  }
+});
+
+$("logoutBtn").addEventListener("click", async () => {
+  try { await call("/api/logout", { method: "POST" }); } catch (e) { /* local logout still applies */ }
+  setToken("");
+  me = null;
+  renderMe();
+  msg($("loginMsg"), "تم تسجيل الخروج.");
+});
+
+(async () => {
+  if (await loadMe()) { renderMe(); await loadDevices(); } else { renderMe(); }
+})();
+</script>
+</body>
+</html>

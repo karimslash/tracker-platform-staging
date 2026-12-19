@@ -1,0 +1,267 @@
+package ingest
+
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/karim/tracker/internal/auth"
+	"github.com/karim/tracker/internal/protocol"
+	"github.com/karim/tracker/internal/store"
+)
+
+// newPanelServer builds a service with a small fleet across two companies and one account per
+// role, so every permission claim can be checked against a real request.
+func newPanelServer(t *testing.T) (*Server, *store.Memory) {
+	t.Helper()
+	reg := protocol.NewRegistry()
+	reg.Add(protocol.Device{IMEI: "111", ID: "karim-phone", Plate: "PHONE-1", Company: "karim", Group: "demo"})
+	reg.Add(protocol.Device{IMEI: "222", ID: "karim-van", Plate: "VAN-2", Company: "karim", Group: "jeddah"})
+	reg.Add(protocol.Device{IMEI: "333", ID: "other-truck", Plate: "TRK-3", Company: "other", Group: "demo"})
+
+	mem := &store.Memory{}
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 30.1, Lon: 31.1, Timestamp: now.Unix()}, protocol.Device{})
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-van", Lat: 30.2, Lon: 31.2, Timestamp: now.Unix()}, protocol.Device{})
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "other-truck", Lat: 30.3, Lon: 31.3, Timestamp: now.Unix()}, protocol.Device{})
+
+	mk := func(id, name, role, company, group string, devices ...string) *auth.User {
+		salt := "salt-" + id
+		hash, err := auth.HashPassword("pw-"+id, salt, 1000)
+		if err != nil {
+			t.Fatalf("hash: %v", err)
+		}
+		return &auth.User{ID: id, Username: id, Name: name, Role: auth.Role(role),
+			Company: company, Group: group, Devices: devices, Salt: salt, Hash: hash, Iterations: 1000}
+	}
+	users := []*auth.User{
+		mk("admin", "مدير النظام", "admin", "", ""),
+		mk("manager", "مدير الشركة", "manager", "karim", ""),
+		mk("supervisor", "مشرف", "supervisor", "karim", "demo"),
+		mk("dispatcher", "منسّق", "dispatcher", "karim", "demo"),
+		mk("client", "عميل", "client", "karim", "", "karim-phone"),
+		mk("viewer", "مشاهد", "viewer", "karim", "", "karim-phone"),
+	}
+	s := &Server{
+		Reg:   reg,
+		Store: mem,
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Token: "owner-token",
+		Auth:  auth.NewMemory(users),
+		Now:   func() time.Time { return now },
+	}
+	return s, mem
+}
+
+func login(t *testing.T, h http.Handler, user string) string {
+	t.Helper()
+	body, _ := json.Marshal(map[string]string{"username": user, "password": "pw-" + user})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login %s = %d %s", user, rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Token == "" {
+		t.Fatalf("login %s returned no token: %v", user, err)
+	}
+	return out.Token
+}
+
+func get(t *testing.T, h http.Handler, path, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+// Every role logs in and sees exactly the devices its scope allows. The expected sets are
+// written out, so a change in the permission model cannot slip through unnoticed.
+func TestEachRoleSeesOnlyItsDevices(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	want := map[string][]string{
+		"admin":      {"karim-phone", "karim-van", "other-truck"},
+		"manager":    {"karim-phone", "karim-van"},
+		"supervisor": {"karim-phone"},
+		"dispatcher": {"karim-phone"},
+		"client":     {"karim-phone"},
+		"viewer":     {"karim-phone"},
+	}
+	for user, expected := range want {
+		token := login(t, h, user)
+		rec := get(t, h, "/api/my/devices", token)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d", user, rec.Code)
+		}
+		var out struct {
+			Devices []struct {
+				ID string `json:"id"`
+			} `json:"devices"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("%s: json: %v", user, err)
+		}
+		got := make([]string, 0, len(out.Devices))
+		for _, d := range out.Devices {
+			got = append(got, d.ID)
+		}
+		if len(got) != len(expected) {
+			t.Fatalf("%s sees %v, want %v", user, got, expected)
+		}
+		for i := range expected {
+			if !contains(got, expected[i]) {
+				t.Fatalf("%s sees %v, want %v", user, got, expected)
+			}
+		}
+	}
+}
+
+func contains(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
+}
+
+// A device outside your scope is answered as if it did not exist: a 403 would confirm the id
+// belongs to somebody else.
+func TestOutOfScopeDeviceIsNotFound(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+
+	client := login(t, h, "client")
+	if rec := get(t, h, "/api/positions/latest?device=karim-phone", client); rec.Code != http.StatusOK {
+		t.Fatalf("client own device = %d", rec.Code)
+	}
+	if rec := get(t, h, "/api/positions/latest?device=other-truck", client); rec.Code != http.StatusNotFound {
+		t.Fatalf("client foreign device = %d, want 404", rec.Code)
+	}
+	if rec := get(t, h, "/api/trips?device=other-truck", client); rec.Code != http.StatusNotFound {
+		t.Fatalf("client foreign trips = %d, want 404", rec.Code)
+	}
+	if rec := get(t, h, "/api/trips?device=karim-phone", client); rec.Code != http.StatusOK {
+		t.Fatalf("client own trips = %d", rec.Code)
+	}
+
+	// Without a device filter the list itself must be filtered, not just the lookup.
+	rec := get(t, h, "/api/positions/latest", client)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("client list = %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "other-truck") || strings.Contains(rec.Body.String(), "karim-van") {
+		t.Fatalf("client's position list leaked another device: %s", rec.Body.String())
+	}
+}
+
+func TestAnonymousIsRefusedEverywhere(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	for _, path := range []string{"/api/me", "/api/my/devices", "/api/positions/latest", "/api/trips"} {
+		if rec := get(t, h, path, ""); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s without a session = %d, want 401", path, rec.Code)
+		}
+	}
+}
+
+// The owner link on the map must keep working exactly as before: it sees the whole fleet.
+func TestOwnerTokenStillSeesEverything(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	rec := get(t, h, "/api/positions/latest?device=other-truck", "owner-token")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner token = %d, want 200", rec.Code)
+	}
+}
+
+func TestLoginRefusalsAreIndistinguishable(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	post := func(body map[string]string) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(body)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(string(b)))
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	wrongPassword := post(map[string]string{"username": "client", "password": "nope"})
+	unknownUser := post(map[string]string{"username": "ghost", "password": "nope"})
+	if wrongPassword.Code != http.StatusUnauthorized || unknownUser.Code != http.StatusUnauthorized {
+		t.Fatalf("refusals = %d / %d, want 401 both", wrongPassword.Code, unknownUser.Code)
+	}
+	if wrongPassword.Body.String() != unknownUser.Body.String() {
+		t.Fatalf("the two refusals differ, which tells an attacker which usernames exist: %q vs %q",
+			wrongPassword.Body.String(), unknownUser.Body.String())
+	}
+}
+
+func TestLogoutEndsTheSession(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	token := login(t, h, "manager")
+	if rec := get(t, h, "/api/me", token); rec.Code != http.StatusOK {
+		t.Fatalf("me before logout = %d", rec.Code)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/logout", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("logout = %d", rec.Code)
+	}
+	if rec := get(t, h, "/api/me", token); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("me after logout = %d, want 401", rec.Code)
+	}
+}
+
+func TestLoginIsRateLimited(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	last := 0
+	for i := 0; i < 12; i++ {
+		b, _ := json.Marshal(map[string]string{"username": "client", "password": "wrong"})
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(string(b)))
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(rec, req)
+		last = rec.Code
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("the twelfth attempt = %d, want 429", last)
+	}
+}
+
+// The panel page itself carries no secrets: it is a shell that asks the API for everything.
+func TestPanelPageIsAShellWithNoSecrets(t *testing.T) {
+	s, _ := newPanelServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panel", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("panel = %d", rec.Code)
+	}
+	page := rec.Body.String()
+	for _, want := range []string{"لوحة المتابعة", "/api/login", "/api/my/devices", "sessionStorage"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("panel is missing %q", want)
+		}
+	}
+	if strings.Contains(page, "owner-token") || strings.Contains(page, "pw-") {
+		t.Fatal("the panel page carries a credential")
+	}
+}
