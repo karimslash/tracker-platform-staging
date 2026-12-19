@@ -98,7 +98,8 @@ const token = hash.get("token") || params.get("token") || sessionStorage.getItem
 const device = hash.get("device") || params.get("device") || "karim-phone";
 // Inside the panel this page is a view, not a destination: no link back to the app, and no
 // token needed because the session cookie travels with the iframe.
-if (params.get("embed")) {
+const EMBEDDED = !!params.get("embed");
+if (EMBEDDED) {
   const a = document.getElementById("appLink");
   if (a) a.remove();
 }
@@ -421,10 +422,15 @@ async function refreshTrips() {
 }
 
 async function tick() {
-  if (!token) { setState("الرابط لا يحتوي على رمز القراءة. اطلب رابطًا جديدًا.", "err"); return; }
+  // Two ways in: the token for a link handed to someone, or the session cookie when this page
+  // is the map view inside the app. Only a page with neither has nothing to read with.
+  if (!token && !EMBEDDED) { setState("الرابط لا يحتوي على رمز القراءة. اطلب رابطًا جديدًا.", "err"); return; }
   try {
     const res = await apiFetch("/api/positions/latest?limit=200");
-    if (res.status === 401) { setState("الرمز غير صحيح. تحقق من رابط الصفحة.", "err"); return; }
+    if (res.status === 401) {
+      setState(token ? "الرمز غير صحيح. تحقق من رابط الصفحة." : "انتهت الجلسة. سجّل الدخول من جديد.", "err");
+      return;
+    }
     if (!res.ok) { waitForService("الخدمة لم تُجب (" + res.status + ")."); return; }
     const data = await res.json();
     const mine = (data.positions || []).filter(p => p.DeviceID === device);

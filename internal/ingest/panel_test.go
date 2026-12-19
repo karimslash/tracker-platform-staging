@@ -396,4 +396,8 @@ func TestMapPageTakesASessionInsteadOfAToken(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `params.get("embed")`) {
 		t.Fatal("the map page does not distinguish the embedded view")
 	}
+	// And it must not demand a token it was never given: embedded, the cookie is the auth.
+	if !strings.Contains(rec.Body.String(), "!token && !EMBEDDED") {
+		t.Fatal("the map page still refuses to read without a token even inside a session")
+	}
 }
