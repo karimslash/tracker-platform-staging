@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 
 	"github.com/karim/tracker/internal/protocol"
 )
@@ -144,3 +144,26 @@ func (s *pgStore) LastSeen() map[string]time.Time {
 }
 
 func (s *pgStore) Close() error { return s.db.Close() }
+
+// PurgeDemoPositions removes synthetic rows left behind by an older demo route build. The
+// WHERE clause names the IMEIs explicitly, so a bug in the caller cannot reach a real
+// device's history.
+func (s *pgStore) PurgeDemoPositions(ctx context.Context, imeis []string, keepProtocol string) (int64, error) {
+	if len(imeis) == 0 {
+		return 0, nil
+	}
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM positions WHERE device_imei = ANY($1) AND protocol <> $2`,
+		pq.Array(imeis), keepProtocol)
+	if err != nil {
+		return 0, fmt.Errorf("postgres: purge demo positions: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, nil
+	}
+	s.mu.Lock()
+	s.posCount -= n
+	s.mu.Unlock()
+	return n, nil
+}

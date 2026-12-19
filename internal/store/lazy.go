@@ -90,6 +90,14 @@ func (l *Lazy) LastSeen() map[string]time.Time {
 	return s.LastSeen()
 }
 
+func (l *Lazy) PurgeDemoPositions(ctx context.Context, imeis []string, keepProtocol string) (int64, error) {
+	s, err := l.get()
+	if err != nil {
+		return 0, err
+	}
+	return s.PurgeDemoPositions(ctx, imeis, keepProtocol)
+}
+
 func (l *Lazy) Close() error {
 	s, err := l.get()
 	if err != nil {

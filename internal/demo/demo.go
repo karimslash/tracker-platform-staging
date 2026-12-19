@@ -27,6 +27,13 @@ const Interval = 30 * time.Second
 // SpeedKmh is the speed the demo vehicles move at: city traffic, not a race track.
 const SpeedKmh = 38.0
 
+// RouteLabel is written into every synthetic row as its protocol, and it names the build of
+// the route the row belongs to. It exists because a route change is a code change: without a
+// label, the old route's rows stay in the database and get drawn as part of the new trail,
+// which looks like a vehicle driving through buildings. Rows carrying an older label are
+// removed when the writer starts (see PurgeStale).
+const RouteLabel = "demo/v2"
+
 // ErrForeignDevice is returned when someone asks this package to write for a device that is
 // not a demo device. It exists so that the refusal is a testable fact, not a comment.
 var ErrForeignDevice = errors.New("demo: refusing to write for a device that is not a demo device")
@@ -168,7 +175,7 @@ func (w *Writer) WriteOnce(ctx context.Context) ([]string, error) {
 			return written, fmt.Errorf("%w: %s", ErrForeignDevice, d.IMEI)
 		}
 		pos := protocol.Position{
-			Protocol:  "demo",
+			Protocol:  RouteLabel,
 			DeviceID:  d.IMEI,
 			Lat:       p.Lat,
 			Lon:       p.Lon,
@@ -184,6 +191,21 @@ func (w *Writer) WriteOnce(ctx context.Context) ([]string, error) {
 	return written, nil
 }
 
+// PurgeStale deletes synthetic rows left by an older route build, so the trail on the map is
+// always the route the running code describes. Rows written by the current build are kept,
+// because a plain restart must not blank the map. It refuses to name any IMEI outside the
+// demo block, the same rule WriteOnce follows.
+func (w *Writer) PurgeStale(ctx context.Context) (int64, error) {
+	imeis := make([]string, 0, len(w.Devices))
+	for _, d := range w.Devices {
+		if !IsDemoIMEI(d.IMEI) || !d.Demo {
+			return 0, fmt.Errorf("%w: %s", ErrForeignDevice, d.IMEI)
+		}
+		imeis = append(imeis, d.IMEI)
+	}
+	return w.Store.PurgeDemoPositions(ctx, imeis, RouteLabel)
+}
+
 func (w *Writer) route() []LatLon {
 	if len(w.Route) > 0 {
 		return w.Route
@@ -191,24 +213,36 @@ func (w *Writer) route() []LatLon {
 	return DammamRoute
 }
 
-// Run writes a position every Interval until the context is cancelled.
+// Run writes a position every Interval until the context is cancelled. The stale-row purge
+// is retried on each tick until storage is reachable: the process opens its port before the
+// database wakes, so the first attempt usually comes too early.
 func (w *Writer) Run(ctx context.Context) {
 	tick := time.NewTicker(Interval)
 	defer tick.Stop()
-	if ids, err := w.WriteOnce(ctx); err != nil {
-		w.Log.Warn("demo ingest first write", "err", err)
-	} else {
-		w.Log.Info("demo ingest started", "devices", ids, "interval", Interval.String())
-	}
+	purged := false
+	started := false
 	for {
+		if !purged {
+			if n, err := w.PurgeStale(ctx); err != nil {
+				w.Log.Debug("demo ingest purge deferred", "err", err)
+			} else {
+				purged = true
+				if n > 0 {
+					w.Log.Warn("demo ingest removed synthetic rows from an older route", "rows", n)
+				}
+			}
+		}
+		if ids, err := w.WriteOnce(ctx); err != nil {
+			w.Log.Warn("demo ingest write", "err", err, "devices", ids)
+		} else if !started {
+			started = true
+			w.Log.Info("demo ingest started", "devices", ids, "interval", Interval.String(), "route", RouteLabel)
+		}
 		select {
 		case <-ctx.Done():
 			w.Log.Info("demo ingest stopped")
 			return
 		case <-tick.C:
-			if ids, err := w.WriteOnce(ctx); err != nil {
-				w.Log.Warn("demo ingest write", "err", err, "devices", ids)
-			}
 		}
 	}
 }

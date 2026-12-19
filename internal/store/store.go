@@ -4,6 +4,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"sort"
 	"sync"
@@ -11,6 +12,10 @@ import (
 
 	"github.com/karim/tracker/internal/protocol"
 )
+
+// ErrPurgeUnsupported is returned by a store that cannot delete rows. The append-only file
+// store is one: rewriting it would defeat the reason it exists.
+var ErrPurgeUnsupported = errors.New("store: this store cannot delete rows")
 
 // Event is anything that is not a position: logins, rejects, alerts.
 type Event struct {
@@ -30,6 +35,11 @@ type Store interface {
 	// LastSeen reports when each device last delivered a position. The offline rule is
 	// "no report within the window", so this is the only fact it needs.
 	LastSeen() map[string]time.Time
+	// PurgeDemoPositions deletes synthetic rows for the given IMEIs whose protocol label is
+	// not keepProtocol. It exists so that changing the demo route cannot leave a trail from
+	// the old route drawn on top of the new one, while rows from the current label survive a
+	// restart. Only the IMEIs passed in are ever touched.
+	PurgeDemoPositions(ctx context.Context, imeis []string, keepProtocol string) (int64, error)
 	Close() error
 }
 
@@ -128,6 +138,12 @@ func (s *fileStore) LastSeen() map[string]time.Time {
 	return out
 }
 
+// PurgeDemoPositions is not possible on an append-only file: removing a line would mean
+// rewriting the file, which is the one thing this store promises not to do.
+func (s *fileStore) PurgeDemoPositions(_ context.Context, _ []string, _ string) (int64, error) {
+	return 0, ErrPurgeUnsupported
+}
+
 func (s *fileStore) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -190,6 +206,42 @@ func (m *Memory) LastSeen() map[string]time.Time {
 		out[k] = v
 	}
 	return out
+}
+
+func (m *Memory) PurgeDemoPositions(_ context.Context, imeis []string, keepProtocol string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	drop := make(map[string]bool, len(imeis))
+	for _, imei := range imeis {
+		drop[imei] = true
+	}
+	kept := m.Positions[:0]
+	var removed int64
+	for _, p := range m.Positions {
+		if drop[p.DeviceID] && p.Protocol != keepProtocol {
+			removed++
+			continue
+		}
+		kept = append(kept, p)
+	}
+	m.Positions = kept
+	for imei := range drop {
+		var newest time.Time
+		for _, p := range m.Positions {
+			if p.DeviceID != imei {
+				continue
+			}
+			if at := time.Unix(p.Timestamp, 0).UTC(); at.After(newest) {
+				newest = at
+			}
+		}
+		if newest.IsZero() {
+			delete(m.seen, imei)
+		} else {
+			m.seen[imei] = newest
+		}
+	}
+	return removed, nil
 }
 
 func (m *Memory) Close() error { return nil }
