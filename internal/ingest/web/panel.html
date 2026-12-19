@@ -229,12 +229,16 @@ function renderMe() {
   show($("loginCard"), !me);
   show($("nav"), signedIn);
   show($("logoutBtn"), signedIn);
-  $("whoSmall").textContent = me ? ((me.name || me.username) + " · " + (ROLE_NAMES[me.role] || me.role)) : "";
+  const roleLabel = ROLE_NAMES[me.role] || me.role;
+  const displayName = me.name || me.username;
+  // For the admin account the name and the role are the same words; printing both reads as a
+  // glitch, so the role is only shown when it adds something.
+  $("whoSmall").textContent = me ? (displayName + (roleLabel && roleLabel !== displayName ? " · " + roleLabel : "")) : "";
   if (!me) { VIEWS.forEach(v => show($("view-" + v), false)); return; }
-  $("whoName").textContent = me.name || me.username;
+  $("whoName").textContent = displayName;
   const company = me.company ? (" · " + me.company) : "";
   const group = me.group ? (" / " + me.group) : "";
-  $("whoRole").textContent = (ROLE_NAMES[me.role] || me.role) + company + group;
+  $("whoRole").textContent = (roleLabel === displayName ? me.username : roleLabel) + company + group;
   $("whoCaps").innerHTML = "";
   (me.capabilities || []).forEach(c => {
     const s = document.createElement("span");
