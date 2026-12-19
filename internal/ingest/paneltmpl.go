@@ -15,7 +15,9 @@ var panelHTML []byte
 func (s *Server) panelPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("X-Frame-Options", "DENY")
+	// SAMEORIGIN, not DENY: no other site may frame the panel (clickjacking), but our own
+	// pages may, which is how the phone-width preview works.
+	w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 	if _, err := w.Write(panelHTML); err != nil {
 		s.Log.Error("panel render", "err", err)
 	}

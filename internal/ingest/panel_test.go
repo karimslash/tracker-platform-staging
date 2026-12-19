@@ -270,6 +270,9 @@ func TestPanelPageIsAShellWithNoSecrets(t *testing.T) {
 	if strings.Contains(page, "owner-token") || strings.Contains(page, "pw-") {
 		t.Fatal("the panel page carries a credential")
 	}
+	if got := rec.Header().Get("X-Frame-Options"); got != "SAMEORIGIN" {
+		t.Fatalf("X-Frame-Options = %q, want SAMEORIGIN: our own preview frames it, nobody else may", got)
+	}
 }
 
 // A device registered by IMEI alone (the GT06 fleet) must still appear and still be scoped:
