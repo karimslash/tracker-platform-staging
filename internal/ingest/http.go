@@ -425,6 +425,7 @@ func (s *Server) deviceStatus(w http.ResponseWriter, r *http.Request) {
 		LastSeen   string `json:"last_seen,omitempty"`
 		AgeSeconds int64  `json:"age_seconds"`
 		Online     bool   `json:"online"`
+		Demo       bool   `json:"demo"`
 	}
 	out := make([]row, 0, 8)
 	for _, d := range s.Reg.All() {
@@ -432,7 +433,7 @@ func (s *Server) deviceStatus(w http.ResponseWriter, r *http.Request) {
 		if ref == "" {
 			ref = d.IMEI
 		}
-		e := row{Device: ref, Plate: d.Plate}
+		e := row{Device: ref, Plate: d.Plate, Demo: d.Demo}
 		if at, ok := seen[ref]; ok {
 			e.LastSeen = at.UTC().Format(time.RFC3339)
 			e.AgeSeconds = int64(now.Sub(at).Seconds())

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/karim/tracker/internal/demo"
 	"github.com/karim/tracker/internal/ingest"
 	"github.com/karim/tracker/internal/protocol"
 	"github.com/karim/tracker/internal/store"
@@ -51,6 +52,18 @@ func main() {
 	// down and ends up in a restart loop; a sleeping Neon is exactly that case.
 	lazy := store.NewLazy()
 	st := store.Store(lazy)
+
+	// The demo writer is off unless DEMO_INGEST is explicitly on, and even then it can only
+	// write for devices marked demo in the registry - it refuses anything else by name.
+	if demo.Enabled(os.Getenv("DEMO_INGEST")) {
+		if devices, derr := demo.DevicesFrom(reg.All()); derr != nil {
+			log.Error("demo ingest refused", "err", derr)
+		} else if len(devices) > 0 {
+			writer := &demo.Writer{Store: st, Log: log, Devices: devices}
+			go writer.Run(ctx)
+			log.Warn("DEMO_INGEST is on: synthetic positions for demo devices only", "devices", len(devices))
+		}
+	}
 	go func() {
 		backoff := 2 * time.Second
 		for attempt := 1; ; attempt++ {

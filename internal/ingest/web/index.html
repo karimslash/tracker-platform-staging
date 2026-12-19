@@ -461,6 +461,11 @@ async function tick() {
     const rule = "القاعدة: " + Math.round(offlineAfter / 60) + " دقائق بلا تقرير = غير متصل.";
     document.getElementById("seen").textContent = (st && st.row && st.row.last_seen)
       ? fmtSeen(Date.parse(st.row.last_seen)) : "لا يوجد تقرير مسجّل";
+    // A demo device says so on the panel: synthetic points must never pass for a real vehicle.
+    if (st && st.row && st.row.demo) {
+      document.getElementById("dev").textContent = device + " · بيانات تجريبية";
+      document.getElementById("barDev").textContent = device + " · تجريبي";
+    }
     const online = !!(st && st.row && st.row.online);
     document.getElementById("online").textContent = online ? "متصل" : "غير متصل";
     document.getElementById("barState").textContent = online ? "متصل" : "غير متصل";

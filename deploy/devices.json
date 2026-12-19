@@ -5,7 +5,8 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "demo",
-    "group": "dammam"
+    "group": "dammam",
+    "demo": true
   },
   {
     "imei": "869999000000102",
@@ -13,7 +14,8 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "demo",
-    "group": "dammam"
+    "group": "dammam",
+    "demo": true
   },
   {
     "imei": "869999000000103",
@@ -21,7 +23,8 @@
     "model": "GT06E",
     "owner": "demo",
     "company": "demo",
-    "group": "dammam"
+    "group": "dammam",
+    "demo": true
   },
   {
     "imei": "869999000000104",
@@ -29,7 +32,8 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "demo",
-    "group": "dammam"
+    "group": "dammam",
+    "demo": true
   },
   {
     "imei": "869999000000105",
@@ -37,7 +41,8 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "demo",
-    "group": "dammam"
+    "group": "dammam",
+    "demo": true
   },
   {
     "imei": "869999000000106",
@@ -45,7 +50,8 @@
     "model": "GT06E",
     "owner": "demo",
     "company": "demo",
-    "group": "dammam"
+    "group": "dammam",
+    "demo": true
   },
   {
     "imei": "201032188309001",

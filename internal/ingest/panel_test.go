@@ -293,3 +293,52 @@ func TestImeiOnlyDevicesAreListedAndScoped(t *testing.T) {
 		t.Fatal("a client saw an IMEI-only device that was not assigned to them")
 	}
 }
+
+// A synthetic device must be marked as such wherever a person reads it, not only in a config
+// file: the panel row, the device status the map reads, and the map's own panel.
+func TestDemoDevicesAreMarkedEverywhereTheyAppear(t *testing.T) {
+	s, _ := newPanelServer(t)
+	s.Reg.Add(protocol.Device{IMEI: "869999000000101", Plate: "TRK-1", Company: "demo", Group: "dammam", Demo: true})
+	h := s.Handler()
+
+	admin := login(t, h, "admin")
+	rec := get(t, h, "/api/my/devices", admin)
+	var out struct {
+		Devices []struct {
+			ID   string `json:"id"`
+			Demo bool   `json:"demo"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	seenDemo, seenReal := false, false
+	for _, d := range out.Devices {
+		if d.ID == "869999000000101" {
+			seenDemo = d.Demo
+		}
+		if d.ID == "karim-phone" && d.Demo {
+			seenReal = true
+		}
+	}
+	if !seenDemo {
+		t.Fatal("the demo device is not flagged demo in the device list")
+	}
+	if seenReal {
+		t.Fatal("a real device was flagged demo")
+	}
+
+	// The status endpoint the map reads carries the same flag.
+	rec = get(t, h, "/api/devices/status", "owner-token")
+	if !strings.Contains(rec.Body.String(), `"demo":true`) {
+		t.Fatalf("device status does not mark the demo device: %s", rec.Body.String())
+	}
+
+	// And both pages say it in words.
+	for _, path := range []string{"/panel", "/map?token=owner-token"} {
+		rec := get(t, h, path, "")
+		if !strings.Contains(rec.Body.String(), "بيانات تجريبية") && !strings.Contains(rec.Body.String(), "تجريبي") {
+			t.Fatalf("%s does not mark demo data", path)
+		}
+	}
+}

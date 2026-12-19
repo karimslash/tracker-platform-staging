@@ -39,6 +39,8 @@
   }
   .badge.on{background:#052e1b;color:#4ade80}
   .badge.off{background:#2a1a06;color:#fbbf24}
+  /* Demo devices are marked where they are read, not only in a config file. */
+  .badge.demo{background:#2b1a3d;color:#c4b5fd;margin-inline-end:6px}
   .caps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .cap{font-size:12px;padding:3px 8px;border-radius:999px;background:#0b1220;border:1px solid #24314b;color:#94a3b8}
   .hidden{display:none}
@@ -198,6 +200,12 @@ async function loadDevices() {
     main.appendChild(seen);
     const side = document.createElement("div");
     side.className = "side";
+    if (d.demo) {
+      const demoChip = document.createElement("span");
+      demoChip.className = "badge demo";
+      demoChip.textContent = "بيانات تجريبية";
+      side.appendChild(demoChip);
+    }
     const badge = document.createElement("span");
     badge.className = "badge " + (d.online ? "on" : "off");
     badge.textContent = d.online ? "متصل" : "غير متصل";

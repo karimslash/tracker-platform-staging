@@ -167,6 +167,7 @@ func (s *Server) myDevices(w http.ResponseWriter, r *http.Request) {
 		Company   string `json:"company"`
 		Group     string `json:"group"`
 		Online    bool   `json:"online"`
+		Demo      bool   `json:"demo"`
 		LastSeen  string `json:"last_seen,omitempty"`
 		AgeSecond int64  `json:"age_seconds"`
 	}
@@ -182,7 +183,8 @@ func (s *Server) myDevices(w http.ResponseWriter, r *http.Request) {
 		if id == "" || !u.Allows(scopeOf(d), id) {
 			continue
 		}
-		r := row{ID: id, Plate: d.Plate, Model: d.Model, Company: d.Company, Group: d.Group, AgeSecond: -1}
+		r := row{ID: id, Plate: d.Plate, Model: d.Model, Company: d.Company, Group: d.Group,
+			Demo: d.Demo, AgeSecond: -1}
 		if t, ok := lastSeen[id]; ok && !t.IsZero() {
 			r.LastSeen = t.UTC().Format(time.RFC3339)
 			r.AgeSecond = int64(now.Sub(t).Seconds())
