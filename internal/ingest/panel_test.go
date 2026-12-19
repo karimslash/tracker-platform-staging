@@ -265,3 +265,22 @@ func TestPanelPageIsAShellWithNoSecrets(t *testing.T) {
 		t.Fatal("the panel page carries a credential")
 	}
 }
+
+// A device registered by IMEI alone (the GT06 fleet) must still appear and still be scoped:
+// otherwise a whole company of trackers is invisible in the panel.
+func TestImeiOnlyDevicesAreListedAndScoped(t *testing.T) {
+	s, _ := newPanelServer(t)
+	s.Reg.Add(protocol.Device{IMEI: "869999000000101", Plate: "TRK-9", Company: "karim", Group: "demo"})
+	h := s.Handler()
+
+	admin := login(t, h, "admin")
+	rec := get(t, h, "/api/my/devices", admin)
+	if !strings.Contains(rec.Body.String(), "869999000000101") {
+		t.Fatalf("an IMEI-only device is missing from the admin list: %s", rec.Body.String())
+	}
+	client := login(t, h, "client")
+	rec = get(t, h, "/api/my/devices", client)
+	if strings.Contains(rec.Body.String(), "869999000000101") {
+		t.Fatal("a client saw an IMEI-only device that was not assigned to them")
+	}
+}

@@ -173,11 +173,17 @@ func (s *Server) myDevices(w http.ResponseWriter, r *http.Request) {
 	now := s.Now()
 	out := make([]row, 0, 8)
 	for _, d := range s.Reg.All() {
-		if d.ID == "" || !visibleDevice(u, d) {
+		// A device registered by IMEI only (the GT06 fleet) has no id of its own; it is shown
+		// and scoped by its IMEI, which is the identifier it actually reports under.
+		id := d.ID
+		if id == "" {
+			id = d.IMEI
+		}
+		if id == "" || !u.Allows(scopeOf(d), id) {
 			continue
 		}
-		r := row{ID: d.ID, Plate: d.Plate, Model: d.Model, Company: d.Company, Group: d.Group, AgeSecond: -1}
-		if t, ok := lastSeen[d.ID]; ok && !t.IsZero() {
+		r := row{ID: id, Plate: d.Plate, Model: d.Model, Company: d.Company, Group: d.Group, AgeSecond: -1}
+		if t, ok := lastSeen[id]; ok && !t.IsZero() {
 			r.LastSeen = t.UTC().Format(time.RFC3339)
 			r.AgeSecond = int64(now.Sub(t).Seconds())
 			r.Online = now.Sub(t) <= s.OfflineAfter
