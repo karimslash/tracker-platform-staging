@@ -133,3 +133,25 @@ func TestMapPanelHasMobileSheetAndHonestEmptyState(t *testing.T) {
 		}
 	}
 }
+
+// The page has to give him a way forward when the API is asleep: a visible control, the stage
+// it is at, and an honest give-up. It must also fire by itself on the first failed load.
+func TestMapPageHasWakeControl(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	page := rec.Body.String()
+	for _, want := range []string{
+		`id="wakeBtn"`,               // the visible control
+		"بحاول أصحّي السيرفر",        // what it says while trying
+		"السيرفر صحي، بجيب البيانات", // what it says when the health check passes
+		"مقدرتش أصحّي السيرفر",       // and when it gives up
+		"WAKE_BUDGET_MS",             // a bounded attempt, not an endless spinner
+		"autoWoke",                   // fires by itself on the first failure
+		"/healthz",                   // it pings the health endpoint, which needs no token
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page is missing %q", want)
+		}
+	}
+}

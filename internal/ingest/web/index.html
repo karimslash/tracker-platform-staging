@@ -24,6 +24,9 @@
   .state.ok{color:#4ade80}
   .state.warn{color:#fbbf24}
   .state.err{color:#f87171}
+  .wake{margin-top:8px;width:100%;padding:9px 10px;border-radius:9px;border:1px solid #334155;
+        background:#1e293b;color:#e2e8f0;font:inherit;font-size:13px;cursor:pointer}
+  .wake:disabled{opacity:.6;cursor:default}
   .dot{width:14px;height:14px;border-radius:50%;background:#38bdf8;border:3px solid #0ea5e9;
        box-shadow:0 0 0 6px rgba(56,189,248,.25)}
   /* Narrow screens: the panel becomes a bottom sheet, so it never covers the map it
@@ -67,6 +70,7 @@
   <div class="row"><span>انقطاعات</span><b id="gaps">—</b></div>
   <div class="row"><span>الإحداثيات</span><b id="ll">—</b></div>
   <div class="state" id="state">جارٍ الاتصال بالخدمة…</div>
+  <button class="wake" id="wakeBtn" type="button">إيقاظ السيرفر</button>
   </div>
 </div>
 <script>
@@ -90,9 +94,66 @@ function scheduleNext(ms) {
   timer = setTimeout(tick, ms);
 }
 
+// The server is a free instance that sleeps, so the page offers the one action that can help:
+// wake it, say what stage it is at, and be honest if it does not come up.
+const WAKE_BUDGET_MS = 60000;
+let waking = false, autoWoke = false;
+
+async function wakeServer() {
+  if (waking) return false;
+  waking = true;
+  const btn = document.getElementById("wakeBtn");
+  btn.disabled = true;
+  btn.textContent = "بحاول أصحّي السيرفر…";
+  const started = Date.now();
+  let wait = 2000;
+  setState("بحاول أصحّي السيرفر…", "warn");
+  while (Date.now() - started < WAKE_BUDGET_MS) {
+    let healthy = false;
+    try {
+      const res = await fetch(API + "/healthz", { cache: "no-store" });
+      if (res.ok) {
+        const j = await res.json().catch(() => ({}));
+        const db = j && j.db === "ready" ? "قاعدة البيانات جاهزة" : "قاعدة البيانات بتتصل";
+        setState("السيرفر صحي، بجيب البيانات… (" + db + ")", "ok");
+        healthy = true;
+      } else {
+        setState("بحاول أصحّي السيرفر… (رد " + res.status + ")", "warn");
+      }
+    } catch (e) {
+      setState("بحاول أصحّي السيرفر… (لسه مفيش رد)", "warn");
+    }
+    if (healthy) {
+      waking = false;
+      btn.disabled = false;
+      btn.textContent = "إيقاظ السيرفر";
+      retryMs = 0;
+      tick();
+      return true;
+    }
+    await new Promise(r => setTimeout(r, wait));
+    wait = Math.min(wait * 2, 8000);
+  }
+  waking = false;
+  btn.disabled = false;
+  btn.textContent = "إيقاظ السيرفر";
+  setState("مقدرتش أصحّي السيرفر في خلال دقيقة. جرّب الزرار تاني بعد شوية، أو افتح الرابط من جديد.", "err");
+  return false;
+}
+
+document.getElementById("wakeBtn").addEventListener("click", () => wakeServer());
+
 // waitForService is the honest state: the page is fine, the service is not, and here is
 // exactly what happens next. The numbers already on screen stay, marked as the last known.
 function waitForService(reason) {
+  if (!autoWoke) {
+    // Do not leave him looking at an error with nothing to do: try to wake it once by itself.
+    autoWoke = true;
+    if (window.matchMedia("(max-width:640px)").matches) panelEl.classList.add("open");
+    setState(reason + " بحاول أصحّي السيرفر…", "warn");
+    wakeServer();
+    return;
+  }
   retryMs = retryMs ? Math.min(retryMs * 2, RETRY_MAX) : RETRY_MIN;
   const secs = Math.round(retryMs / 1000);
   setState(reason + " آخر قراءة معروفة معروضة أعلاه. سأعيد المحاولة تلقائيًا بعد " +
