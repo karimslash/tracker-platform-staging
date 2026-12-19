@@ -424,6 +424,9 @@ function mapSrc(dev) {
 }
 
 function showView(name) {
+  // Signed out, the only thing on screen is the way in: a view left over from a link must not
+  // appear beside the login card.
+  if (!me) { VIEWS.forEach(v => show($("view-" + v), false)); return; }
   const known = VIEWS.includes(name) ? name : "dashboard";
   if (known === "admin" && me && !((me.capabilities || []).some(c => c === "users.manage" || c === "devices.manage" || c === "tenants.manage"))) {
     return showView("dashboard");
