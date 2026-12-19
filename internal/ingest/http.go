@@ -149,6 +149,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.me)
 	mux.HandleFunc("GET /api/my/devices", s.myDevices)
+	// One app, one entry: /app is the address the person is given, and /panel keeps working
+	// because links already sent must not die.
+	mux.HandleFunc("GET /app", s.panelPage)
 	mux.HandleFunc("GET /panel", s.panelPage)
 	mux.HandleFunc("/api/ingest/osmand", s.osmand)
 	mux.HandleFunc("/api/positions/latest", s.latest)

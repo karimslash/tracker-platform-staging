@@ -342,3 +342,58 @@ func TestDemoDevicesAreMarkedEverywhereTheyAppear(t *testing.T) {
 		}
 	}
 }
+
+// The product is one app, not a handful of links. /app is the address a person is given, and
+// every screen is a view inside it: the map included, which used to be a separate page he had
+// to be handed with a token.
+func TestAppIsOneEntryWithEveryViewInsideIt(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+
+	for _, path := range []string{"/app", "/panel"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d, want 200: the app is served without a token, the session is the auth", path, rec.Code)
+		}
+		page := rec.Body.String()
+		for _, want := range []string{
+			"لوحة المعلومات", "الأجهزة", "الرحلات", "الخريطة", "التقارير", "التنبيهات",
+			"/api/my/devices", "/api/trips", "/api/me", "/api/login",
+			"/map?embed=1", // the map is a view here, not a second link
+		} {
+			if !strings.Contains(page, want) {
+				t.Fatalf("%s is missing %q", path, want)
+			}
+		}
+	}
+}
+
+// The map page is reachable two ways and no third: a signed-in session for the view inside the
+// app, or the API token for a link handed to someone outside it. Without either, no page.
+func TestMapPageTakesASessionInsteadOfAToken(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?embed=1&device=karim-phone", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous map = %d, want 401", rec.Code)
+	}
+
+	session := login(t, h, "manager")
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/map?embed=1&device=karim-phone", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: session})
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("map with a session = %d, want 200 without any token in the URL", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), `id="map"`) {
+		t.Fatal("the map page served to a session is not the map page")
+	}
+	// Inside the app the map does not offer a link back to the app it is already in.
+	if !strings.Contains(rec.Body.String(), `params.get("embed")`) {
+		t.Fatal("the map page does not distinguish the embedded view")
+	}
+}

@@ -13,11 +13,12 @@ import (
 //go:embed web/index.html
 var mapPageHTML []byte
 
-// mapPage serves the embedded page. The token is checked here as well as by the API, so a
-// reader who is not allowed in does not even get the page.
+// mapPage serves the embedded page. Two ways in, and only two: the API token, for a link
+// handed to someone outside the app, or a signed-in session, for the map view inside the
+// panel. A signed-in person therefore never needs a token in a URL to see their own map.
 func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
-		http.Error(w, "unauthorized: this page needs ?token=…", http.StatusUnauthorized)
+	if !s.authorized(r) && s.sessionUser(r) == nil {
+		http.Error(w, "unauthorized: this page needs ?token=… or a signed-in session", http.StatusUnauthorized)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

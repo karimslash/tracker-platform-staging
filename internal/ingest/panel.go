@@ -51,6 +51,23 @@ func (s *Server) caller(r *http.Request) (*auth.User, string) {
 	return u, token
 }
 
+// sessionUser resolves a signed-in browser from the session cookie alone. It exists so a
+// page can be reached from inside the app without a token in its URL.
+func (s *Server) sessionUser(r *http.Request) *auth.User {
+	if s.Auth == nil {
+		return nil
+	}
+	c, err := r.Cookie(SessionCookie)
+	if err != nil || c.Value == "" {
+		return nil
+	}
+	u, err := s.Auth.SessionUser(c.Value)
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
 // scopeOf turns a device into the slice of the fleet it belongs to.
 func scopeOf(d protocol.Device) auth.DeviceScope {
 	return auth.DeviceScope{Company: d.Company, Group: d.Group}

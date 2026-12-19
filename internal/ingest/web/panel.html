@@ -8,12 +8,12 @@
 <title>لوحة المتابعة</title>
 <style>
   html,body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#0f172a;color:#e2e8f0}
-  .wrap{max-width:820px;margin:0 auto;padding:24px 16px}
+  .wrap{max-width:900px;margin:0 auto;padding:16px}
   h1{font-size:20px;margin:0 0 4px}
-  .sub{color:#94a3b8;font-size:13px;margin-bottom:18px}
+  .sub{color:#94a3b8;font-size:13px;margin-bottom:14px}
   .card{background:#111c33;border:1px solid #24314b;border-radius:14px;padding:18px;margin-bottom:14px}
   label{display:block;font-size:13px;color:#94a3b8;margin:10px 0 4px}
-  input{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #334155;
+  input,select{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #334155;
         background:#0b1220;color:#e2e8f0;font:inherit}
   button{padding:11px 16px;border-radius:10px;border:0;background:#0ea5e9;color:#04202e;font:inherit;
          font-weight:600;cursor:pointer;margin-top:14px}
@@ -45,11 +45,49 @@
   .cap{font-size:12px;padding:3px 8px;border-radius:999px;background:#0b1220;border:1px solid #24314b;color:#94a3b8}
   .hidden{display:none}
   a{color:#38bdf8}
+  /* One entry point: the bar stays at the top of every view, so the person never has to be
+     handed a second link to reach another screen. */
+  .appbar{position:sticky;top:0;z-index:5;background:#0b1220;border-bottom:1px solid #24314b}
+  .appbar .inner{max-width:900px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;
+                 align-items:center;gap:10px 14px}
+  .appbar .brand{font-weight:600;font-size:15px}
+  .appbar .who{color:#94a3b8;font-size:12px;margin-inline-start:auto}
+  .appbar button{margin:0;padding:7px 12px;font-size:13px}
+  nav{display:flex;flex-wrap:wrap;gap:4px;width:100%}
+  nav a{padding:8px 12px;border-radius:9px;color:#cbd5e1;text-decoration:none;font-size:13px;
+        border:1px solid transparent}
+  nav a.active{background:#111c33;border-color:#24314b;color:#e2e8f0}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+  .stat{background:#0b1220;border:1px solid #24314b;border-radius:12px;padding:12px}
+  .stat .n{font-size:22px;font-weight:600}
+  .stat .l{color:#94a3b8;font-size:12px;margin-top:2px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:start;padding:8px 6px;border-bottom:1px solid #1e293b;white-space:nowrap}
+  th{color:#94a3b8;font-weight:500}
+  .scroll{overflow-x:auto}
+  .empty{color:#94a3b8;font-size:13px;padding:10px 0}
+  .todo{color:#fbbf24;font-size:13px}
+  iframe{width:100%;height:70vh;min-height:420px;border:1px solid #24314b;border-radius:12px;background:#0b1220}
 </style>
 </head>
 <body>
+<div class="appbar">
+  <div class="inner">
+    <span class="brand">لوحة المتابعة</span>
+    <span class="who" id="whoSmall"></span>
+    <button class="ghost hidden" id="logoutBtn" type="button">خروج</button>
+    <nav id="nav" class="hidden">
+      <a href="#/dashboard" data-view="dashboard">لوحة المعلومات</a>
+      <a href="#/devices" data-view="devices">الأجهزة</a>
+      <a href="#/trips" data-view="trips">الرحلات</a>
+      <a href="#/map" data-view="map">الخريطة</a>
+      <a href="#/reports" data-view="reports">التقارير</a>
+      <a href="#/alerts" data-view="alerts">التنبيهات</a>
+    </nav>
+  </div>
+</div>
+
 <div class="wrap">
-  <h1>لوحة المتابعة</h1>
   <div class="sub" id="sub">سجّل الدخول لترى ما يخصّك فقط</div>
 
   <div class="card" id="loginCard">
@@ -61,33 +99,96 @@
     <div class="msg" id="loginMsg">الجلسة تنتهي بعد ١٢ ساعة، ويتم تسجيل الخروج عند إغلاق المتصفح أو الضغط على خروج.</div>
   </div>
 
-  <div class="card hidden" id="whoCard">
-    <div class="row">
-      <div>
-        <div id="whoName">—</div>
-        <div class="meta" id="whoRole">—</div>
-        <div class="caps" id="whoCaps"></div>
-      </div>
-      <button class="ghost" id="logoutBtn" type="button">خروج</button>
+  <section id="view-dashboard" class="view hidden">
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:10px">لوحة المعلومات</div>
+      <div class="stats" id="stats"></div>
+      <div class="msg" id="dashMsg"></div>
     </div>
-  </div>
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:6px">أنت</div>
+      <div class="row">
+        <div>
+          <div id="whoName">—</div>
+          <div class="meta" id="whoRole">—</div>
+          <div class="caps" id="whoCaps"></div>
+        </div>
+      </div>
+    </div>
+  </section>
 
-  <div class="card hidden" id="devicesCard">
-    <div style="font-size:15px;margin-bottom:6px">الأجهزة المسموح لك بها</div>
-    <div class="meta" id="devicesNote"></div>
-    <div id="devices"></div>
-    <div class="msg hidden" id="devicesMsg"></div>
-  </div>
+  <section id="view-devices" class="view hidden">
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:6px">الأجهزة المسموح لك بها</div>
+      <div class="meta" id="devicesNote"></div>
+      <div id="devices"></div>
+      <div class="msg hidden" id="devicesMsg"></div>
+    </div>
+  </section>
 
-  <div class="card hidden" id="adminCard">
-    <div style="font-size:15px;margin-bottom:6px">الإدارة</div>
-    <div class="meta" id="adminNote"></div>
-  </div>
+  <section id="view-trips" class="view hidden">
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:10px">الرحلات</div>
+      <label for="tripDevice">الجهاز</label>
+      <select id="tripDevice"></select>
+      <div class="msg hidden" id="tripsMsg"></div>
+      <div class="scroll"><table id="tripsTable" class="hidden">
+        <thead><tr><th>البداية</th><th>النهاية</th><th>المسافة</th><th>المدة</th><th>متوسط السرعة</th></tr></thead>
+        <tbody id="tripsBody"></tbody>
+      </table></div>
+      <div class="empty hidden" id="tripsEmpty">لا توجد رحلة مسجّلة لهذا الجهاز بعد.</div>
+      <div class="meta" id="gapsNote" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <section id="view-map" class="view hidden">
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:10px">الخريطة</div>
+      <label for="mapDevice">الجهاز</label>
+      <select id="mapDevice"></select>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="ghost" id="mapOpen" type="button">فتح الخريطة في تبويب مستقل</button>
+      </div>
+      <div class="meta" style="margin:10px 0">الخريطة تعمل بجلستك داخل اللوحة: لا يوجد توكن في الرابط.</div>
+      <iframe id="mapFrame" title="الخريطة" loading="lazy"></iframe>
+    </div>
+  </section>
+
+  <section id="view-reports" class="view hidden">
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:10px">التقارير</div>
+      <div class="todo">لم تُبنَ بعد.</div>
+      <div class="meta" style="margin-top:8px">
+        ما ستحتويه حين تُبنى: تقرير مسافة يومي لكل جهاز، وتجميع شهري، وتصدير CSV وPDF.
+        الأرقام التي ستعتمد عليها موجودة الآن في شاشة الرحلات وفي /api/trips.
+      </div>
+    </div>
+  </section>
+
+  <section id="view-alerts" class="view hidden">
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:10px">التنبيهات</div>
+      <div class="todo">لم تُبنَ بعد.</div>
+      <div class="meta" style="margin-top:8px">
+        ما ستحتويه حين تُبنى: قواعد تنبيه (تجاوز سرعة، خروج من منطقة، انقطاع طويل، تشغيل خارج الدوام)
+        وسجل لكل تنبيه مع من رآه ومتى. لا توجد قاعدة واحدة تعمل اليوم.
+      </div>
+    </div>
+  </section>
+
+  <section id="view-admin" class="view hidden">
+    <div class="card">
+      <div style="font-size:15px;margin-bottom:6px">الإدارة</div>
+      <div class="meta" id="adminNote"></div>
+    </div>
+  </section>
 </div>
+
 <script>
 const API = "https://tracker-api-2dee.onrender.com";
 const KEY = "tracker_session";
 let me = null;
+let devices = [];
 
 function token() { return sessionStorage.getItem(KEY) || ""; }
 function setToken(t) { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); }
@@ -112,6 +213,7 @@ const CAP_NAMES = {
   "commands.send": "إرسال أوامر", "users.manage": "إدارة المستخدمين",
   "devices.manage": "إدارة الأجهزة", "tenants.manage": "إدارة الشركات"
 };
+const VIEWS = ["dashboard", "devices", "trips", "map", "reports", "alerts", "admin"];
 
 async function loadMe() {
   const res = await call("/api/me");
@@ -122,11 +224,13 @@ async function loadMe() {
 }
 
 function renderMe() {
+  const signedIn = !!me;
   $("sub").textContent = me ? ("مسجّل باسم " + me.username) : "سجّل الدخول لترى ما يخصّك فقط";
   show($("loginCard"), !me);
-  show($("whoCard"), !!me);
-  show($("devicesCard"), !!me);
-  if (!me) { show($("adminCard"), false); return; }
+  show($("nav"), signedIn);
+  show($("logoutBtn"), signedIn);
+  $("whoSmall").textContent = me ? ((me.name || me.username) + " · " + (ROLE_NAMES[me.role] || me.role)) : "";
+  if (!me) { VIEWS.forEach(v => show($("view-" + v), false)); return; }
   $("whoName").textContent = me.name || me.username;
   const company = me.company ? (" · " + me.company) : "";
   const group = me.group ? (" / " + me.group) : "";
@@ -139,7 +243,7 @@ function renderMe() {
     $("whoCaps").appendChild(s);
   });
   const admin = (me.capabilities || []).some(c => c === "users.manage" || c === "devices.manage" || c === "tenants.manage");
-  show($("adminCard"), admin);
+  show($("view-admin"), false);
   if (admin) {
     const parts = [];
     if ((me.capabilities || []).includes("users.manage")) parts.push("إدارة المستخدمين");
@@ -176,12 +280,12 @@ async function loadDevices() {
   if (res.status === 401) { me = null; renderMe(); return; }
   if (!res.ok) { msg($("devicesMsg"), "تعذّر جلب الأجهزة (" + res.status + ").", "err"); return; }
   const data = await res.json();
-  const list = data.devices || [];
+  devices = data.devices || [];
   // Short enough to fit a phone line without breaking a phrase in half.
-  $("devicesNote").textContent = list.length
-    ? (list.length + " جهاز · الاتصال يحتاج تقريرًا كل " + Math.round((data.offline_after_seconds || 300) / 60) + " دقائق")
+  $("devicesNote").textContent = devices.length
+    ? (devices.length + " جهاز · الاتصال يحتاج تقريرًا كل " + Math.round((data.offline_after_seconds || 300) / 60) + " دقائق")
     : "لا يوجد جهاز مسموح لك به بعد.";
-  list.forEach(d => {
+  devices.forEach(d => {
     const row = document.createElement("div");
     row.className = "row";
     const main = document.createElement("div");
@@ -211,8 +315,9 @@ async function loadDevices() {
     badge.textContent = d.online ? "متصل" : "غير متصل";
     side.appendChild(badge);
     if ((me.capabilities || []).includes("positions.view")) {
+      // The map is a view inside this app, not a second link he has to keep.
       const link = document.createElement("a");
-      link.href = "https://karimslash.github.io/tracker-map/#device=" + encodeURIComponent(d.id);
+      link.href = "#/map?device=" + encodeURIComponent(d.id);
       link.textContent = "خريطة";
       side.appendChild(link);
     }
@@ -220,6 +325,119 @@ async function loadDevices() {
     row.appendChild(side);
     box.appendChild(row);
   });
+  fillDeviceSelects();
+  renderDashboard();
+}
+
+function fillDeviceSelects() {
+  ["tripDevice", "mapDevice"].forEach(id => {
+    const sel = $(id);
+    const keep = sel.value;
+    sel.innerHTML = "";
+    devices.forEach(d => {
+      const o = document.createElement("option");
+      o.value = d.id;
+      o.textContent = d.id + (d.demo ? " · تجريبي" : "") + (d.plate ? " — " + d.plate : "");
+      sel.appendChild(o);
+    });
+    if (keep && devices.some(d => d.id === keep)) sel.value = keep;
+  });
+}
+
+function renderDashboard() {
+  const online = devices.filter(d => d.online).length;
+  const demo = devices.filter(d => d.demo).length;
+  const never = devices.filter(d => d.age_seconds < 0).length;
+  const cells = [
+    { n: devices.length, l: "جهاز مسموح لك به" },
+    { n: online, l: "متصل الآن" },
+    { n: devices.length - online, l: "غير متصل" },
+    { n: demo, l: "منها بيانات تجريبية" },
+    { n: never, l: "لم يرسل موقعًا بعد" }
+  ];
+  const box = $("stats");
+  box.innerHTML = "";
+  cells.forEach(c => {
+    const el = document.createElement("div");
+    el.className = "stat";
+    const n = document.createElement("div");
+    n.className = "n";
+    n.textContent = c.n;
+    const l = document.createElement("div");
+    l.className = "l";
+    l.textContent = c.l;
+    el.appendChild(n);
+    el.appendChild(l);
+    box.appendChild(el);
+  });
+  msg($("dashMsg"), devices.length
+    ? "الأرقام محسوبة الآن من حالة الأجهزة التي يسمح لك دورك برؤيتها."
+    : "لا يوجد جهاز مسموح لك به بعد.");
+}
+
+function fmtClock(iso) {
+  const d = new Date(iso);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+async function loadTrips() {
+  const dev = $("tripDevice").value;
+  if (!dev) { $("tripsEmpty").textContent = "لا يوجد جهاز لعرض رحلاته."; show($("tripsEmpty"), true); show($("tripsTable"), false); return; }
+  show($("tripsMsg"), false);
+  const res = await call("/api/trips?limit=50&device=" + encodeURIComponent(dev));
+  if (!res.ok) { msg($("tripsMsg"), "تعذّر جلب الرحلات (" + res.status + ").", "err"); return; }
+  const data = await res.json();
+  const legs = (data.legs || []).slice().reverse();
+  const body = $("tripsBody");
+  body.innerHTML = "";
+  legs.forEach(g => {
+    const tr = document.createElement("tr");
+    const cells = [
+      fmtClock(g.start),
+      fmtClock(g.end),
+      (g.distance_m / 1000).toFixed(2) + " كم",
+      Math.round(g.duration_s / 60) + " دقيقة",
+      g.avg_kmh ? (g.avg_kmh.toFixed(1) + " كم/س") : "—"
+    ];
+    cells.forEach(c => {
+      const td = document.createElement("td");
+      td.textContent = c;
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+  show($("tripsTable"), legs.length > 0);
+  show($("tripsEmpty"), legs.length === 0);
+  const gaps = (data.gaps || []).length;
+  $("gapsNote").textContent = "المسافة المقيسة " + (data.measured_m / 1000).toFixed(2) + " كم · انقطاعات: " +
+    (gaps ? gaps + " (تُعرض كخط متقطع على الخريطة ولا تُحسب في المسافة)" : "لا يوجد");
+}
+
+function mapSrc(dev) {
+  return "/map?embed=1&device=" + encodeURIComponent(dev);
+}
+
+function showView(name) {
+  const known = VIEWS.includes(name) ? name : "dashboard";
+  if (known === "admin" && me && !((me.capabilities || []).some(c => c === "users.manage" || c === "devices.manage" || c === "tenants.manage"))) {
+    return showView("dashboard");
+  }
+  VIEWS.forEach(v => show($("view-" + v), v === known));
+  $("nav").querySelectorAll("a").forEach(a => a.classList.toggle("active", a.dataset.view === known));
+  if (known === "trips") loadTrips();
+  if (known === "map") {
+    const dev = $("mapDevice").value;
+    if (dev) $("mapFrame").src = mapSrc(dev);
+  }
+}
+
+function route() {
+  const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "");
+  const [name, query] = raw.split("?");
+  const params = new URLSearchParams(query || "");
+  const dev = params.get("device");
+  if (dev) { $("mapDevice").value = dev; }
+  showView(name || "dashboard");
 }
 
 $("loginBtn").addEventListener("click", async () => {
@@ -239,6 +457,7 @@ $("loginBtn").addEventListener("click", async () => {
     msg($("loginMsg"), "تم الدخول.", "ok");
     renderMe();
     await loadDevices();
+    route();
   } catch (e) {
     msg($("loginMsg"), "لا أصل إلى الخدمة الآن. جرّب بعد قليل.", "err");
   } finally {
@@ -254,8 +473,20 @@ $("logoutBtn").addEventListener("click", async () => {
   msg($("loginMsg"), "تم تسجيل الخروج.");
 });
 
+$("tripDevice").addEventListener("change", loadTrips);
+$("mapDevice").addEventListener("change", () => {
+  const dev = $("mapDevice").value;
+  if (dev) $("mapFrame").src = mapSrc(dev);
+});
+$("mapOpen").addEventListener("click", () => {
+  const dev = $("mapDevice").value;
+  if (dev) window.open(mapSrc(dev), "_blank", "noopener");
+});
+window.addEventListener("hashchange", route);
+
 (async () => {
-  if (await loadMe()) { renderMe(); await loadDevices(); } else { renderMe(); }
+  if (await loadMe()) { renderMe(); await loadDevices(); route(); }
+  else { renderMe(); }
 })();
 </script>
 </body>
