@@ -401,3 +401,37 @@ func TestMapPageTakesASessionInsteadOfAToken(t *testing.T) {
 		t.Fatal("the map page still refuses to read without a token even inside a session")
 	}
 }
+
+// The map view inside the app reads device status with the session cookie, so this endpoint
+// must accept one - and must keep the scope rule while doing it, rather than becoming a door
+// around it.
+func TestDeviceStatusTakesASessionAndKeepsTheScope(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/devices/status", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous status = %d, want 401", rec.Code)
+	}
+
+	session := login(t, h, "client")
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/devices/status", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: session})
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status with a session = %d, want 200", rec.Code)
+	}
+	var out struct {
+		Devices []struct {
+			Device string `json:"device"`
+		} `json:"devices"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Devices) != 1 || out.Devices[0].Device != "karim-phone" {
+		t.Fatalf("a client sees %+v, want only karim-phone", out.Devices)
+	}
+}

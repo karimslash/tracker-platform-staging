@@ -408,7 +408,11 @@ func (s *Server) trips(w http.ResponseWriter, r *http.Request) {
 // deviceStatus answers the offline question directly: for each registered device, when
 // it last reported, how long ago that was, and whether that counts as online.
 func (s *Server) deviceStatus(w http.ResponseWriter, r *http.Request) {
-	if !s.authorized(r) {
+	// The token is the owner's view of the whole fleet; a signed-in person gets the same answer
+	// narrowed to the devices their role covers. The map view inside the app uses the session,
+	// so this endpoint must take it, and must not become a way around the scope rule.
+	u, _ := s.caller(r)
+	if u == nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -435,6 +439,9 @@ func (s *Server) deviceStatus(w http.ResponseWriter, r *http.Request) {
 		ref := d.ID
 		if ref == "" {
 			ref = d.IMEI
+		}
+		if ref == "" || !u.Allows(scopeOf(d), ref) {
+			continue
 		}
 		e := row{Device: ref, Plate: d.Plate, Demo: d.Demo}
 		if at, ok := seen[ref]; ok {
