@@ -40,26 +40,53 @@ func IsDemoIMEI(imei string) bool {
 // LatLon is one point on the route.
 type LatLon struct{ Lat, Lon float64 }
 
-// DammamRoute is an approximate loop on the main roads of Dammam: north along King Saud Road,
-// east across, south and back. It is a plausible drive, not a survey - the point is that the
-// vehicle moves along streets at a believable speed instead of jumping around the city.
+// DammamRoute follows the real geometry of شارع الملك سعود بن عبدالعزيز in Dammam, taken from
+// OpenStreetMap and sampled about every 200 metres. A synthetic vehicle drives up this street
+// and back (the ping-pong in PositionAt), so every point sits on a road a person could point
+// at on the map instead of cutting across blocks.
+//
+// Source: OpenStreetMap way "شارع الملك سعود بن عبدالعزيز", Overpass API, fetched 2026-12-19.
 var DammamRoute = []LatLon{
-	{26.4207, 50.0888},
-	{26.4250, 50.0910},
-	{26.4300, 50.0935},
-	{26.4367, 50.0960},
-	{26.4405, 50.1010},
-	{26.4410, 50.1075},
-	{26.4370, 50.1120},
-	{26.4300, 50.1105},
-	{26.4235, 50.1060},
-	{26.4190, 50.0980},
+	{26.436371, 50.130727},
+	{26.438084, 50.128054},
+	{26.439454, 50.125897},
+	{26.440661, 50.123992},
+	{26.441955, 50.121971},
+	{26.442314, 50.119927},
+	{26.442317, 50.116813},
+	{26.442305, 50.114568},
+	{26.442287, 50.112314},
+	{26.442295, 50.109690},
+	{26.442305, 50.106821},
+	{26.442553, 50.104705},
+	{26.442564, 50.102415},
+	{26.442772, 50.100059},
+	{26.443209, 50.097757},
+	{26.443438, 50.095410},
+	{26.443285, 50.093171},
+	{26.443082, 50.090811},
+	{26.442927, 50.088558},
+	{26.442740, 50.086305},
+	{26.442513, 50.083956},
+	{26.442344, 50.081698},
+	{26.442152, 50.079378},
+	{26.441962, 50.077039},
+	{26.441635, 50.073446},
+	{26.441427, 50.070840},
+	{26.441207, 50.068335},
+	{26.441010, 50.066107},
+	{26.440603, 50.060640},
+	{26.440419, 50.058254},
+	{26.440239, 50.056177},
+	{26.439972, 50.054126},
+	{26.439241, 50.052129},
+	{26.438004, 50.050449},
 }
 
 // Bounds is the box the route must stay inside. A synthetic point outside it is a bug, and the
 // tests use this to catch one.
 var Bounds = struct{ MinLat, MaxLat, MinLon, MaxLon float64 }{
-	MinLat: 26.400, MaxLat: 26.460, MinLon: 50.070, MaxLon: 50.130,
+	MinLat: 26.430, MaxLat: 26.450, MinLon: 50.040, MaxLon: 50.140,
 }
 
 func metresBetween(a, b LatLon) float64 {
