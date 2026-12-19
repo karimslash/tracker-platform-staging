@@ -46,6 +46,10 @@ type Server struct {
 	TileUpstreams []TileUpstream
 	// Tiles is the client used for those fetches. Nil means a client with a timeout.
 	Tiles *http.Client
+	// CORSOrigins are the browser origins allowed to read this API. The map page is
+	// published as a static site on another host, so it has to be named here; the token is
+	// still required for every read, so an origin alone is not a way in.
+	CORSOrigins []string
 
 	tileCache *tileCache
 
@@ -137,7 +141,47 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/trips", s.trips)
 	mux.HandleFunc("/map", s.mapPage)
 	mux.HandleFunc("/", s.page)
-	return mux
+	return s.withCORS(mux)
+}
+
+// DefaultCORSOrigins is where the static map page is published.
+var DefaultCORSOrigins = []string{"https://karimslash.github.io"}
+
+func (s *Server) originAllowed(origin string) bool {
+	allowed := s.CORSOrigins
+	if len(allowed) == 0 {
+		allowed = DefaultCORSOrigins
+	}
+	for _, a := range allowed {
+		if a == "*" || a == origin {
+			return true
+		}
+	}
+	return false
+}
+
+// withCORS lets the published page read the API from another origin. It answers the
+// preflight too, so a browser that asks first is not left guessing.
+func (s *Server) withCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origin := r.Header.Get("Origin")
+		if origin != "" && s.originAllowed(origin) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Vary", "Origin")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+			w.Header().Set("Access-Control-Max-Age", "600")
+		}
+		if r.Method == http.MethodOptions {
+			if origin != "" && s.originAllowed(origin) {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) storageReady() bool {

@@ -377,3 +377,53 @@ func TestEndpointsAnswer503WhileStorageConnects(t *testing.T) {
 		t.Fatalf("ingest after ready = %d", rec.Code)
 	}
 }
+
+// The map page is published on another host, so the API has to allow that origin explicitly
+// and refuse everyone else. The token still guards every read.
+func TestCORSAllowsThePublishedPageOnly(t *testing.T) {
+	s, mem := newTestServer(t)
+	_ = mem.SavePosition(t.Context(), protocol.Position{DeviceID: "karim-phone", Lat: 30.76, Lon: 31.34}, protocol.Device{})
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/positions/latest?token=secret-token", nil)
+	req.Header.Set("Origin", "https://karimslash.github.io")
+	s.Handler().ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://karimslash.github.io" {
+		t.Fatalf("allow-origin = %q, want the published page's origin", got)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/positions/latest?token=secret-token", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	s.Handler().ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Fatalf("allow-origin = %q for a foreign origin, want none", got)
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodOptions, "/api/positions/latest", nil)
+	req.Header.Set("Origin", "https://karimslash.github.io")
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("preflight status = %d, want 204", rec.Code)
+	}
+}
+
+// The page has to work when the API is asleep, so it must never assume the API is up.
+func TestMapPageCarriesRetryAndAbsoluteAPIFallback(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	page := rec.Body.String()
+	for _, want := range []string{
+		"https://tracker-api-2dee.onrender.com", // absolute API, the page is static now
+		"RETRY_MIN",                             // retries with backoff
+		"RETRY_MAX",
+		"سأعيد المحاولة تلقائيًا", // and says so
+		"جارٍ الاتصال بالخدمة",    // a real connecting state
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page is missing %q", want)
+		}
+	}
+}
