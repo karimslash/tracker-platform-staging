@@ -1,0 +1,66 @@
+name: publish-page
+
+# The map page lives in this repository and is published from karimslash/tracker-map, because
+# a page that loads when the API is asleep has to be served by something other than the API.
+# Two copies is a drift risk, so this job publishes on every push that touches the page and
+# then fails if the published copy still differs from the source. A stale published page is
+# worse than a red build: it is a page that lies about the product.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'internal/ingest/web/index.html'
+      - '.github/workflows/publish-page.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    # Run once, from the public mirror, so two pushes cannot race each other into the same
+    # branch of the published repository.
+    if: github.repository == 'karimslash/tracker-platform-staging'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish the page
+        env:
+          PAGE_TOKEN: ${{ secrets.PAGE_PUBLISH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PAGE_TOKEN:-}" ]; then
+            echo "::error::PAGE_PUBLISH_TOKEN is not set, so the published page cannot be updated."
+            exit 1
+          fi
+          rm -rf /tmp/tracker-map
+          git clone --depth 1 "https://x-access-token:${PAGE_TOKEN}@github.com/karimslash/tracker-map.git" /tmp/tracker-map
+          cp internal/ingest/web/index.html /tmp/tracker-map/index.html
+          cd /tmp/tracker-map
+          if git diff --quiet -- index.html; then
+            echo "The published page already matches the source."
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add index.html
+            git commit -m "publish page from ${GITHUB_SHA::7}"
+            git push origin HEAD:main
+          fi
+
+      - name: Fail if the published page still differs
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 10); do
+            if curl -fsSL "https://raw.githubusercontent.com/karimslash/tracker-map/main/index.html" -o /tmp/published.html; then
+              if diff -u internal/ingest/web/index.html /tmp/published.html; then
+                echo "The published page matches internal/ingest/web/index.html."
+                exit 0
+              fi
+            fi
+            echo "attempt ${attempt}: the published copy does not match yet, retrying"
+            sleep 6
+          done
+          echo "::error::The published page does not match internal/ingest/web/index.html. The link Karim opens is stale."
+          exit 1
