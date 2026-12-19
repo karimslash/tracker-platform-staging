@@ -175,8 +175,9 @@ async function loadDevices() {
   if (!res.ok) { msg($("devicesMsg"), "تعذّر جلب الأجهزة (" + res.status + ").", "err"); return; }
   const data = await res.json();
   const list = data.devices || [];
+  // Short enough to fit a phone line without breaking a phrase in half.
   $("devicesNote").textContent = list.length
-    ? (list.length + " جهاز · قاعدة الاتصال: " + Math.round((data.offline_after_seconds || 300) / 60) + " دقائق بلا تقرير = غير متصل")
+    ? (list.length + " جهاز · الاتصال يحتاج تقريرًا كل " + Math.round((data.offline_after_seconds || 300) / 60) + " دقائق")
     : "لا يوجد جهاز مسموح لك به بعد.";
   list.forEach(d => {
     const row = document.createElement("div");
