@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -102,6 +103,13 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := s.Auth.UserByUsername(body.Username)
+	// The database that holds the accounts may still be waking up. Saying "wrong password"
+	// then would be a lie about the person's own account, so this case has its own answer.
+	if errors.Is(err, auth.ErrNotReady) {
+		w.Header().Set("Retry-After", "3")
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "الخدمة تستيقظ، انتظر ثانية وأعد المحاولة"})
+		return
+	}
 	// One answer for a wrong user and a wrong password: a different message would tell an
 	// attacker which usernames exist.
 	if err != nil || !auth.CheckPassword(u, body.Password) {

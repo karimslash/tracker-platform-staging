@@ -452,3 +452,25 @@ func TestAppHasBothThemesAndRespectsReducedMotion(t *testing.T) {
 		}
 	}
 }
+
+// While the database that holds the accounts is still waking up, a login must say so rather
+// than answer "wrong password": the second answer is a false statement about a real person.
+func TestLoginSaysServiceWakingWhileTheAccountStoreIsEmpty(t *testing.T) {
+	s, _ := newPanelServer(t)
+	s.Auth = auth.NewLazy()
+	h := s.Handler()
+	body, _ := json.Marshal(map[string]string{"username": "admin", "password": "pw-admin"})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/login", strings.NewReader(string(body)))
+	req.Header.Set("Content-Type", "application/json")
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503", rec.Code)
+	}
+	if rec.Header().Get("Retry-After") == "" {
+		t.Fatal("no Retry-After header")
+	}
+	if !strings.Contains(rec.Body.String(), "تستيقظ") {
+		t.Fatalf("the message does not say the service is waking: %s", rec.Body.String())
+	}
+}

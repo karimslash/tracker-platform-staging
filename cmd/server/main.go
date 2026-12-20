@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/karim/tracker/internal/auth"
 	"github.com/karim/tracker/internal/demo"
 	"github.com/karim/tracker/internal/ingest"
 	"github.com/karim/tracker/internal/protocol"
@@ -64,13 +66,31 @@ func main() {
 			log.Warn("DEMO_INGEST is on: synthetic positions for demo devices only", "devices", len(devices))
 		}
 	}
+	// People and sessions live in the database once it answers. Until then the handle says
+	// "not ready" instead of pretending a password is wrong.
+	accounts := auth.NewLazy()
+
 	go func() {
 		backoff := 2 * time.Second
 		for attempt := 1; ; attempt++ {
 			var inner store.Store
 			var err error
 			if dsn != "" {
-				inner, err = store.OpenPostgres(ctx, dsn)
+				var db *sql.DB
+				db, err = store.Connect(ctx, dsn)
+				if err == nil {
+					inner = store.NewPostgres(db)
+					// The staging accounts move into the database on the first boot after
+					// this change, and are never imported again.
+					if users, serr := auth.SeedUsers(); serr == nil {
+						if n, serr := auth.SeedUsersInto(ctx, db, users); serr != nil {
+							log.Error("cannot import the staging accounts", "err", serr)
+						} else if n > 0 {
+							log.Warn("imported the staging accounts into the database", "users", n)
+						}
+					}
+					accounts.Set(auth.OpenPostgresStore(db))
+				}
 			} else {
 				inner, err = store.OpenFile(env("DATA", "data"), 500)
 			}
@@ -101,7 +121,7 @@ func main() {
 	}
 
 	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
-	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token,
+	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts,
 		MaxAge:   time.Duration(maxAgeDays) * 24 * time.Hour,
 		Ready:    func() bool { ok, _ := lazy.Ready(); return ok },
 		GapAfter: trip.DefaultGapAfter}

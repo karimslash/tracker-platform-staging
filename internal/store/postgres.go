@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	_ "embed"
 	"fmt"
 	"sync"
 	"time"
@@ -13,9 +12,6 @@ import (
 	"github.com/karim/tracker/internal/protocol"
 )
 
-//go:embed schema.sql
-var schema string
-
 type pgStore struct {
 	db       *sql.DB
 	mu       sync.Mutex
@@ -23,9 +19,10 @@ type pgStore struct {
 	evCount  int64
 }
 
-// OpenPostgres connects, applies the schema and returns a Store. The listener and the
-// HTTP server both use it; neither knows which store it holds.
-func OpenPostgres(ctx context.Context, dsn string) (Store, error) {
+// Connect opens the database, waits for it to answer and brings its schema up to date. It
+// returns the handle as well as the store because more than one thing lives in this database
+// now: positions, and the companies, people and sessions that decide who may read them.
+func Connect(ctx context.Context, dsn string) (*sql.DB, error) {
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: %w", err)
@@ -40,16 +37,33 @@ func OpenPostgres(ctx context.Context, dsn string) (Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("postgres: cannot connect: %w", err)
 	}
-	if _, err := db.ExecContext(ctx, schema); err != nil {
+	if err := Migrate(ctx, db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("postgres: schema: %w", err)
+		return nil, err
 	}
+	return db, nil
+}
+
+// OpenPostgres connects and returns a Store. The listener and the HTTP server both use it;
+// neither knows which store it holds.
+func OpenPostgres(ctx context.Context, dsn string) (Store, error) {
+	db, err := Connect(ctx, dsn)
+	if err != nil {
+		return nil, err
+	}
+	return NewPostgres(db), nil
+}
+
+// NewPostgres wraps a handle that is already connected and migrated.
+func NewPostgres(db *sql.DB) Store {
 	s := &pgStore{db: db}
 	// Counters are read once and then kept in memory: /healthz must never turn into a
 	// COUNT(*) over a table that grows forever.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	_ = db.QueryRowContext(ctx, `SELECT count(*) FROM positions`).Scan(&s.posCount)
 	_ = db.QueryRowContext(ctx, `SELECT count(*) FROM events`).Scan(&s.evCount)
-	return s, nil
+	return s
 }
 
 func (s *pgStore) SavePosition(ctx context.Context, p protocol.Position, d protocol.Device) error {
