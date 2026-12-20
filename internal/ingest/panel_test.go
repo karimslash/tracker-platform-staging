@@ -489,3 +489,21 @@ func TestPanelHasARealAdminScreen(t *testing.T) {
 		t.Fatal("the old placeholder text is still in the page")
 	}
 }
+
+// A browser that signed in through the form keeps the token in sessionStorage as well as the
+// cookie. If a stale token is tried first and the cookie is never consulted, the panel shows the
+// login screen to someone who is signed in - the exact confusion the state rules forbid.
+func TestStaleBearerTokenDoesNotHideAGoodCookie(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	session := login(t, h, "admin")
+
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/data", nil)
+	req.Header.Set("Authorization", "Bearer stale-token-from-an-older-login")
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: session})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("a stale token shadowed a valid session: %d %s", rec.Code, rec.Body.String())
+	}
+}

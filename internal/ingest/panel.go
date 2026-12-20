@@ -33,23 +33,27 @@ func (s *Server) caller(r *http.Request) (*auth.User, string) {
 	if s.Auth == nil {
 		return nil, ""
 	}
-	token := ""
+	// A browser can carry two credentials at once: a session cookie, and a token left in
+	// sessionStorage by an earlier login. Preferring the header alone meant a stale token hid a
+	// perfectly good session and the panel showed the login screen to someone who had just
+	// signed in. Both are tried, and the one that resolves wins.
+	header := ""
 	if h := r.Header.Get("Authorization"); strings.HasPrefix(h, "Bearer ") {
-		token = strings.TrimPrefix(h, "Bearer ")
+		header = strings.TrimPrefix(h, "Bearer ")
 	}
-	if token == "" {
-		if c, err := r.Cookie(SessionCookie); err == nil {
-			token = c.Value
+	cookie := ""
+	if c, err := r.Cookie(SessionCookie); err == nil {
+		cookie = c.Value
+	}
+	for _, token := range []string{header, cookie} {
+		if token == "" {
+			continue
+		}
+		if u, err := s.Auth.SessionUser(token); err == nil {
+			return u, token
 		}
 	}
-	if token == "" {
-		return nil, ""
-	}
-	u, err := s.Auth.SessionUser(token)
-	if err != nil {
-		return nil, ""
-	}
-	return u, token
+	return nil, ""
 }
 
 // sessionUser resolves a signed-in browser from the session cookie alone. It exists so a
