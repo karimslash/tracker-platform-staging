@@ -54,6 +54,8 @@
   .auth{min-height:100vh;display:grid;grid-template-columns:1.05fr .95fr}
   @media (max-width:900px){
     .auth{grid-template-columns:1fr}
+    .auth-form{order:1}
+    .auth-brand{order:2}
     /* On a phone the brand block is a header, not a poster: the form and its button must be
        reachable without scrolling past a story. */
     .auth-brand{padding:20px 20px 16px;gap:10px;border-inline-start:0;border-bottom:1px solid var(--line)}
@@ -87,8 +89,9 @@
   @keyframes draw{to{stroke-dashoffset:0}}
   @keyframes pop{to{opacity:1}}
 
-  .auth-form{display:flex;align-items:center;justify-content:center;padding:40px 28px;
+  .auth-form{position:relative;display:flex;align-items:center;justify-content:center;padding:40px 28px;
              background:var(--surface)}
+  .auth-form .theme-slot{position:absolute;top:22px;inset-inline-start:24px}
   .auth-card{width:100%;max-width:380px}
   .auth-card h2{font-size:22px;margin-bottom:6px}
   .auth-card .lead{color:var(--muted);font-size:13.5px;margin:0 0 26px}
@@ -247,8 +250,10 @@
   .view-in > *:nth-child(3){animation-delay:.08s}
   @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
-  .toasts{position:fixed;inset-inline-start:50%;transform:translateX(-50%);bottom:22px;z-index:60;
-          display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+  /* A toast is a receipt, not a control: it sits in a corner, never in the middle of the
+     content where it reads like a stray button. */
+  .toasts{position:fixed;inset-inline-end:20px;bottom:20px;z-index:60;
+          display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
   .toast{pointer-events:auto;display:flex;align-items:center;gap:9px;padding:11px 16px;border-radius:12px;
          background:var(--ink);color:var(--bg);font-size:13.5px;box-shadow:0 12px 30px -12px rgba(0,0,0,.5);
          animation:toastIn .22s ease both}
@@ -298,12 +303,12 @@
     </svg>
   </div>
   <div class="auth-form">
+    <div class="theme-slot">
+      <button class="icon-btn" id="themeAuth" type="button" aria-label="تبديل الوضع الليلي" title="الوضع الليلي / النهاري">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+      </button>
+    </div>
     <div class="auth-card">
-      <div style="display:flex;justify-content:flex-end;margin-bottom:18px">
-        <button class="icon-btn" id="themeAuth" type="button" aria-label="تبديل الوضع الليلي" title="الوضع الليلي / النهاري">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
-        </button>
-      </div>
       <h2>تسجيل الدخول</h2>
       <p class="lead">سجّل الدخول لترى ما يخصّك فقط، حسب دورك في الشركة.</p>
       <div class="field">
@@ -507,7 +512,6 @@ function initTheme() {
 function toggleTheme() {
   const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
   applyTheme(next);
-  toast("ok", next === "dark" ? "الوضع الليلي" : "الوضع النهاري");
 }
 initTheme();
 
