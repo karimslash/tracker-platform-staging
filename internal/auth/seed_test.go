@@ -65,10 +65,12 @@ func byRole(t *testing.T, fleet []seedDevice) map[Role]*User {
 	if err != nil {
 		t.Fatalf("seed users: %v", err)
 	}
+	// One account per role is named after its role; anything else (the demo guest) is a
+	// deliberate second account and is tested on its own terms.
 	out := map[Role]*User{}
 	for _, u := range users {
-		if _, dup := out[u.Role]; dup {
-			t.Fatalf("two staging accounts share the role %s", u.Role)
+		if u.Username != string(u.Role) {
+			continue
 		}
 		out[u.Role] = u
 	}
@@ -168,5 +170,40 @@ func TestSeedDemoFleetSitsInASupervisedGroup(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Errorf("no demo vehicle sits in company %q group %q", sup.Company, sup.Group)
+	}
+}
+
+// The guest account handed to someone outside the company must never be able to see a real
+// vehicle, its history, or its name. This is the one account that leaves the building, so the
+// rule is asserted rather than assumed: everything it can reach is flagged demo.
+func TestSeedGuestAccountSeesOnlyDemoDevices(t *testing.T) {
+	fleet := loadSeedFleet(t)
+	users, err := SeedUsers()
+	if err != nil {
+		t.Fatalf("seed users: %v", err)
+	}
+	var guest *User
+	for _, u := range users {
+		if u.Username == "partner" {
+			guest = u
+		}
+	}
+	if guest == nil {
+		t.Fatal("there is no partner guest account")
+	}
+	if guest.Role != RoleViewer {
+		t.Errorf("the guest holds the role %s, so it is not read-only", guest.Role)
+	}
+	got := visible(guest, fleet)
+	if len(got) == 0 {
+		t.Fatal("the guest sees nothing at all")
+	}
+	for _, d := range got {
+		if !d.Demo {
+			t.Errorf("the guest can see %s, which is a real device", d.key())
+		}
+	}
+	if len(got) != len(fleet)-2 {
+		t.Errorf("the guest sees %d devices; the fleet has %d, of which 2 are real", len(got), len(fleet))
 	}
 }

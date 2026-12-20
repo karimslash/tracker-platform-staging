@@ -75,5 +75,24 @@
     "salt": "3e89a389b99eec7049d33d893a417087",
     "hash": "632ee2d36a5252d74be96e47d1af20c43f5fb0a798266ae10013679f23d37807",
     "iterations": 120000
+  },
+  {
+    "id": "u-partner",
+    "username": "partner",
+    "name": "الشريك",
+    "role": "viewer",
+    "company": "karim",
+    "group": "dammam",
+    "devices": [
+      "869999000000101",
+      "869999000000102",
+      "869999000000103",
+      "869999000000104",
+      "869999000000105",
+      "869999000000106"
+    ],
+    "salt": "560b2a2f14465239c7c32653354eb3d9",
+    "hash": "d49a47a3beb4d4fd5c1ad51e1f1c3f1f539318182ae4c8496d615295a03727c6",
+    "iterations": 120000
   }
 ]
