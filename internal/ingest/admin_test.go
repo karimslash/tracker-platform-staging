@@ -258,3 +258,34 @@ func TestDeviceUpdateStaysInsideTheCompany(t *testing.T) {
 		t.Fatalf("the registry was not refreshed after the update: %+v %v", d, ok)
 	}
 }
+
+// The screen needs a person's name and role, not their password verifier. Marshalling the
+// stored struct straight into a response would hand the salt and hash to any admin browser, and
+// a leak that looks like a normal page is the one nobody reports.
+func TestAdminDataNeverCarriesPasswordMaterial(t *testing.T) {
+	s, _ := adminServer(t)
+	h := s.Handler()
+	rec := get(t, h, "/api/admin/data", login(t, h, "admin"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d", rec.Code)
+	}
+	body := rec.Body.String()
+	for _, forbidden := range []string{"Hash", "Salt", "hash", "salt", "Iterations"} {
+		if strings.Contains(body, forbidden) {
+			t.Fatalf("the admin data response contains %q", forbidden)
+		}
+	}
+	var data struct {
+		Users []struct {
+			ID       string `json:"id"`
+			Username string `json:"username"`
+			Role     string `json:"role"`
+		} `json:"users"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &data); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(data.Users) == 0 || data.Users[0].Username == "" || data.Users[0].ID == "" {
+		t.Fatalf("the rows are not shaped for the screen: %+v", data.Users)
+	}
+}

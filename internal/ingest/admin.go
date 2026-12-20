@@ -55,6 +55,19 @@ func (s *Server) adminStore() (auth.Admin, bool) {
 	return lazy.Admin()
 }
 
+// adminUserRow is what the screen needs and nothing else. It exists so a field added to the
+// stored user tomorrow cannot end up in a response by accident.
+type adminUserRow struct {
+	ID       string   `json:"id"`
+	Username string   `json:"username"`
+	Name     string   `json:"name"`
+	Role     string   `json:"role"`
+	Company  string   `json:"company"`
+	Group    string   `json:"group"`
+	Devices  []string `json:"devices"`
+	Disabled bool     `json:"disabled"`
+}
+
 // adminData is one read for the whole screen: companies, people and devices. Three round trips
 // to draw one page is three chances for one of them to be slow while the page says nothing.
 func (s *Server) adminData(w http.ResponseWriter, r *http.Request) {
@@ -79,11 +92,16 @@ func (s *Server) adminData(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "تعذّر قراءة المستخدمين"})
 		return
 	}
-	// A manager sees only its own company's people; admin sees everyone.
-	visible := make([]auth.User, 0, len(users))
+	// A manager sees only its own company's people; admin sees everyone. The rows are a view,
+	// not the stored struct: marshalling auth.User directly would put the password salt and
+	// hash into a browser response, which is a leak nobody would notice in a screenshot.
+	visible := make([]adminUserRow, 0, len(users))
 	for _, x := range users {
 		if u.Role == auth.RoleAdmin || x.Company == u.Company {
-			visible = append(visible, x)
+			visible = append(visible, adminUserRow{
+				ID: x.ID, Username: x.Username, Name: x.Name, Role: string(x.Role),
+				Company: x.Company, Group: x.Group, Devices: x.Devices, Disabled: x.Disabled,
+			})
 		}
 	}
 	out := map[string]any{"companies": companies, "users": visible}
