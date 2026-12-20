@@ -75,7 +75,7 @@ func scopeOf(d protocol.Device) auth.DeviceScope {
 
 // visibleDevice reports whether the caller may see this device at all.
 func visibleDevice(u *auth.User, d protocol.Device) bool {
-	return u.Allows(scopeOf(d), d.ID)
+	return u.Allows(scopeOf(d), d.Key())
 }
 
 // writeAuth writes the one refusal the panel endpoints share.
@@ -193,10 +193,7 @@ func (s *Server) myDevices(w http.ResponseWriter, r *http.Request) {
 	for _, d := range s.Reg.All() {
 		// A device registered by IMEI only (the GT06 fleet) has no id of its own; it is shown
 		// and scoped by its IMEI, which is the identifier it actually reports under.
-		id := d.ID
-		if id == "" {
-			id = d.IMEI
-		}
+		id := d.Key()
 		if id == "" || !u.Allows(scopeOf(d), id) {
 			continue
 		}

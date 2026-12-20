@@ -5,12 +5,12 @@
 package auth
 
 import (
-	_ "embed"
 	"crypto/rand"
-	"encoding/json"
 	"crypto/sha256"
 	"crypto/subtle"
+	_ "embed"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"

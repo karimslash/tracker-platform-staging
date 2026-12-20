@@ -29,7 +29,7 @@
     "name": "مشرف",
     "role": "supervisor",
     "company": "karim",
-    "group": "demo",
+    "group": "dammam",
     "devices": [],
     "salt": "5bec77fa4e86c01c89d42a72450bd2b5",
     "hash": "c35a2d2c0667617348b84631684b4d5ad2a4d0938869b64c15879e7fab9753ce",
@@ -41,7 +41,7 @@
     "name": "منسّق الحركة",
     "role": "dispatcher",
     "company": "karim",
-    "group": "demo",
+    "group": "dammam",
     "devices": [],
     "salt": "8f09bae13bffd0e8453e3ccc3746f3a2",
     "hash": "f7f3fc819a15c5a023d2ae4a97be4b4e5bdf3cb0f86577cdd885316a152882e2",
@@ -55,7 +55,7 @@
     "company": "karim",
     "group": "",
     "devices": [
-      "karim-phone"
+      "869999000000101"
     ],
     "salt": "c623149622349d0cb2fb2c40a3217cf8",
     "hash": "1926cdf048741670392a64ac12c2e853e017ba61993ee394d1da8b3698f3c977",
@@ -69,7 +69,8 @@
     "company": "karim",
     "group": "",
     "devices": [
-      "karim-phone"
+      "869999000000101",
+      "869999000000102"
     ],
     "salt": "3e89a389b99eec7049d33d893a417087",
     "hash": "632ee2d36a5252d74be96e47d1af20c43f5fb0a798266ae10013679f23d37807",

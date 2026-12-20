@@ -436,10 +436,7 @@ func (s *Server) deviceStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]row, 0, 8)
 	for _, d := range s.Reg.All() {
-		ref := d.ID
-		if ref == "" {
-			ref = d.IMEI
-		}
+		ref := d.Key()
 		if ref == "" || !u.Allows(scopeOf(d), ref) {
 			continue
 		}

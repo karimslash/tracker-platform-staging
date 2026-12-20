@@ -38,6 +38,17 @@ func NewRegistry() *Registry {
 
 // Add indexes the device under both identities, so a TCP login and an HTTP report from
 // the same unit resolve to one record.
+// Key is the identifier the rest of the product uses for this device: the name an HTTP
+// device reports under when it has one, and the IMEI otherwise. It exists so that the panel,
+// the endpoints and the scope check cannot disagree about which string names a device - a
+// disagreement there is invisible until a role signs in and sees nothing.
+func (d Device) Key() string {
+	if d.ID != "" {
+		return d.ID
+	}
+	return d.IMEI
+}
+
 func (r *Registry) Add(d Device) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

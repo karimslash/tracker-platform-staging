@@ -4,7 +4,7 @@
     "plate": "ر ط ب 4821",
     "model": "GT06N",
     "owner": "demo",
-    "company": "demo",
+    "company": "karim",
     "group": "dammam",
     "demo": true
   },
@@ -13,7 +13,7 @@
     "plate": "ح ك س 9137",
     "model": "GT06N",
     "owner": "demo",
-    "company": "demo",
+    "company": "karim",
     "group": "dammam",
     "demo": true
   },
@@ -22,7 +22,7 @@
     "plate": "ن م ع 2604",
     "model": "GT06E",
     "owner": "demo",
-    "company": "demo",
+    "company": "karim",
     "group": "dammam",
     "demo": true
   },
@@ -31,7 +31,7 @@
     "plate": "د ص ق 7315",
     "model": "GT06N",
     "owner": "demo",
-    "company": "demo",
+    "company": "karim",
     "group": "dammam",
     "demo": true
   },
@@ -40,7 +40,7 @@
     "plate": "ل ع ر 1548",
     "model": "GT06N",
     "owner": "demo",
-    "company": "demo",
+    "company": "karim",
     "group": "dammam",
     "demo": true
   },
@@ -49,7 +49,7 @@
     "plate": "و ن هـ 3092",
     "model": "GT06E",
     "owner": "demo",
-    "company": "demo",
+    "company": "karim",
     "group": "dammam",
     "demo": true
   },
@@ -60,7 +60,7 @@
     "model": "Traccar Client (Android, OsmAnd protocol)",
     "owner": "Karim",
     "company": "karim",
-    "group": "demo"
+    "group": "personal"
   },
   {
     "imei": "201032188309002",
@@ -69,6 +69,6 @@
     "model": "Traccar Client (Android, OsmAnd protocol)",
     "owner": "Karim - brother in Saudi",
     "company": "karim",
-    "group": "demo"
+    "group": "personal"
   }
 ]
