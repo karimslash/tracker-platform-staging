@@ -435,3 +435,20 @@ func TestDeviceStatusTakesASessionAndKeepsTheScope(t *testing.T) {
 		t.Fatalf("a client sees %+v, want only karim-phone", out.Devices)
 	}
 }
+
+// The app ships both themes as designed surfaces, remembers the choice, and stops moving for
+// anyone who asked the system to reduce motion.
+func TestAppHasBothThemesAndRespectsReducedMotion(t *testing.T) {
+	s, _ := newPanelServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/app", nil))
+	page := rec.Body.String()
+	for _, want := range []string{
+		`data-theme="light"`, `[data-theme="dark"]`, "localStorage.setItem(THEME_KEY",
+		"prefers-color-scheme", "prefers-reduced-motion", "toggleTheme",
+	} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the app is missing %q", want)
+		}
+	}
+}

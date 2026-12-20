@@ -1,207 +1,558 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <title>لوحة المتابعة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  html,body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,sans-serif;background:#0f172a;color:#e2e8f0}
-  .wrap{max-width:900px;margin:0 auto;padding:16px}
-  h1{font-size:20px;margin:0 0 4px}
-  .sub{color:#94a3b8;font-size:13px;margin-bottom:14px}
-  .card{background:#111c33;border:1px solid #24314b;border-radius:14px;padding:18px;margin-bottom:14px}
-  label{display:block;font-size:13px;color:#94a3b8;margin:10px 0 4px}
-  input,select{width:100%;box-sizing:border-box;padding:11px 12px;border-radius:10px;border:1px solid #334155;
-        background:#0b1220;color:#e2e8f0;font:inherit}
-  button{padding:11px 16px;border-radius:10px;border:0;background:#0ea5e9;color:#04202e;font:inherit;
-         font-weight:600;cursor:pointer;margin-top:14px}
-  button:disabled{opacity:.55;cursor:default}
-  button.ghost{background:#1e293b;color:#cbd5e1;border:1px solid #334155;font-weight:400}
-  .msg{font-size:13px;margin-top:12px;padding:8px 10px;border-radius:9px;background:#1e293b;color:#94a3b8}
-  .msg.err{color:#f87171}
-  .msg.ok{color:#4ade80}
-  .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 12px;align-items:center;
-       padding:12px 0;border-bottom:1px solid #1e293b;font-size:14px}
-  .row:last-child{border-bottom:0}
-  .row .main{flex:1 1 190px;min-width:0}
-  .row .name{overflow-wrap:anywhere}
-  .row .meta{color:#94a3b8;font-size:12px;margin-top:3px;overflow-wrap:anywhere}
-  .row .seen{color:#cbd5e1;font-size:12px;margin-top:3px}
-  .row .side{display:flex;align-items:center;gap:10px;flex:0 0 auto;white-space:nowrap}
-  /* A status chip must never break in two: "غير متصل" wrapped reads as "غير" and "متصل",
-     which looks like the device is both at once. */
-  .badge{font-size:12px;padding:3px 10px;border-radius:999px;background:#1e293b;color:#cbd5e1;
-         white-space:nowrap;flex:0 0 auto}
-  @media (max-width:520px){
-    .row .side{width:100%;justify-content:flex-start;gap:14px}
+  /* One idea holds every screen: an operations console, not a template. Quiet surfaces, a
+     single teal accent that means "the product", hairline rules instead of shadows, and
+     colour used only where it carries meaning: green reporting, amber stale, red gone,
+     violet demo. Everything is a variable, because the light/dark switch is not a filter:
+     both themes are designed. */
+  :root{
+    --font:"IBM Plex Sans Arabic",system-ui,"Segoe UI",Tahoma,sans-serif;
+    --bg:#f4f6f8; --bg-2:#eef1f5; --surface:#ffffff; --surface-2:#f8fafb;
+    --line:#dfe5ec; --line-strong:#c9d3df;
+    --ink:#0d1b2a; --ink-2:#3d4f63; --muted:#6b7c90;
+    --accent:#0f6f63; --accent-ink:#ffffff; --accent-soft:#e3f2ef;
+    --ok:#15803d; --ok-soft:#e6f5ec;
+    --warn:#b45309; --warn-soft:#fdf1e0;
+    --bad:#b91c1c; --bad-soft:#fbe9e9;
+    --demo:#6d28d9; --demo-soft:#f0e9fd;
+    --ring-track:#e4e9ef;
+    --shadow:0 1px 2px rgba(13,27,42,.05),0 8px 24px -16px rgba(13,27,42,.35);
+    --radius:14px; --radius-sm:10px;
   }
-  .badge.on{background:#052e1b;color:#4ade80}
-  .badge.off{background:#2a1a06;color:#fbbf24}
-  /* Demo devices are marked where they are read, not only in a config file. */
-  .badge.demo{background:#2b1a3d;color:#c4b5fd;margin-inline-end:6px}
-  .caps{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
-  .cap{font-size:12px;padding:3px 8px;border-radius:999px;background:#0b1220;border:1px solid #24314b;color:#94a3b8}
-  .hidden{display:none}
-  a{color:#38bdf8}
-  /* One entry point: the bar stays at the top of every view, so the person never has to be
-     handed a second link to reach another screen. */
-  .appbar{position:sticky;top:0;z-index:5;background:#0b1220;border-bottom:1px solid #24314b}
-  .appbar .inner{max-width:900px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;
-                 align-items:center;gap:10px 14px}
-  .appbar .brand{font-weight:600;font-size:15px}
-  .appbar .who{color:#94a3b8;font-size:12px;margin-inline-start:auto}
-  .appbar button{margin:0;padding:7px 12px;font-size:13px}
-  nav{display:flex;flex-wrap:wrap;gap:4px;width:100%}
-  nav a{padding:8px 12px;border-radius:9px;color:#cbd5e1;text-decoration:none;font-size:13px;
-        border:1px solid transparent}
-  nav a.active{background:#111c33;border-color:#24314b;color:#e2e8f0}
-  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
-  .stat{background:#0b1220;border:1px solid #24314b;border-radius:12px;padding:12px}
-  .stat .n{font-size:22px;font-weight:600}
-  .stat .l{color:#94a3b8;font-size:12px;margin-top:2px}
-  table{width:100%;border-collapse:collapse;font-size:13px}
-  th,td{text-align:start;padding:8px 6px;border-bottom:1px solid #1e293b;white-space:nowrap}
-  th{color:#94a3b8;font-weight:500}
-  .scroll{overflow-x:auto}
-  .empty{color:#94a3b8;font-size:13px;padding:10px 0}
-  .todo{color:#fbbf24;font-size:13px}
-  iframe{width:100%;height:70vh;min-height:420px;border:1px solid #24314b;border-radius:12px;background:#0b1220}
+  [data-theme="dark"]{
+    --bg:#0a0f16; --bg-2:#0d141d; --surface:#111a24; --surface-2:#0e1720;
+    --line:#1e2b39; --line-strong:#2b3b4d;
+    --ink:#e8eef5; --ink-2:#b6c3d1; --muted:#8595a8;
+    --accent:#2dd4bf; --accent-ink:#04211d; --accent-soft:#0d2a29;
+    --ok:#4ade80; --ok-soft:#0d2a1b;
+    --warn:#fbbf24; --warn-soft:#2a1f08;
+    --bad:#f87171; --bad-soft:#2a1212;
+    --demo:#c4b5fd; --demo-soft:#221a38;
+    --ring-track:#1d2a37;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 12px 30px -20px rgba(0,0,0,.9);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--font);
+            -webkit-font-smoothing:antialiased}
+  body{min-height:100vh}
+  a{color:var(--accent);text-decoration:none}
+  h1,h2,h3{margin:0;font-weight:600;letter-spacing:-.01em}
+  .num{font-variant-numeric:tabular-nums}
+  .hidden{display:none !important}
+
+  /* ---------- login ---------- */
+  .auth{min-height:100vh;display:grid;grid-template-columns:1.05fr .95fr}
+  @media (max-width:900px){.auth{grid-template-columns:1fr}}
+  .auth-brand{position:relative;overflow:hidden;background:
+      radial-gradient(120% 90% at 100% 0%,var(--accent-soft),transparent 60%),
+      linear-gradient(160deg,var(--bg-2),var(--bg));
+      border-inline-start:1px solid var(--line);padding:40px;display:flex;flex-direction:column;
+      justify-content:space-between;gap:28px}
+  .auth-brand::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+      background-image:linear-gradient(var(--line) 1px,transparent 1px),
+                       linear-gradient(90deg,var(--line) 1px,transparent 1px);
+      background-size:44px 44px;mask-image:radial-gradient(80% 70% at 30% 20%,#000,transparent)}
+  .auth-brand > *{position:relative;z-index:1}
+  .mark{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px}
+  .mark svg{width:30px;height:30px}
+  .auth-copy h1{font-size:clamp(22px,2.4vw,30px);line-height:1.35;max-width:22ch}
+  .auth-copy p{color:var(--muted);font-size:14px;line-height:1.9;max-width:38ch;margin:12px 0 0}
+  .auth-points{display:grid;gap:10px;margin-top:22px}
+  .auth-points div{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--ink-2)}
+  .auth-points i{width:7px;height:7px;border-radius:50%;background:var(--accent);margin-top:7px;flex:0 0 auto}
+  .route{width:100%;height:auto;max-width:420px}
+  .route path{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linecap:round;
+              stroke-dasharray:var(--len);stroke-dashoffset:var(--len);animation:draw 1.6s .25s ease forwards}
+  .route circle{fill:var(--accent);opacity:0;animation:pop .4s 1.5s ease forwards}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  @keyframes pop{to{opacity:1}}
+
+  .auth-form{display:flex;align-items:center;justify-content:center;padding:40px 28px;
+             background:var(--surface)}
+  .auth-card{width:100%;max-width:380px}
+  .auth-card h2{font-size:22px;margin-bottom:6px}
+  .auth-card .lead{color:var(--muted);font-size:13.5px;margin:0 0 26px}
+  .field{margin-bottom:16px}
+  .field label{display:block;font-size:12.5px;color:var(--ink-2);margin-bottom:7px;font-weight:500}
+  .field .box{position:relative}
+  .field input{width:100%;padding:12px 14px;border-radius:var(--radius-sm);border:1px solid var(--line-strong);
+        background:var(--surface-2);color:var(--ink);font:inherit;font-size:14.5px;
+        transition:border-color .15s,box-shadow .15s,background .15s}
+  .field input:focus{outline:none;border-color:var(--accent);background:var(--surface);
+        box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+  .field .peek{position:absolute;inset-inline-start:8px;top:50%;transform:translateY(-50%);
+        border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:12px;padding:6px 8px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;
+       border-radius:var(--radius-sm);padding:11px 16px;font:inherit;font-size:14px;font-weight:600;
+       cursor:pointer;background:var(--accent);color:var(--accent-ink);transition:filter .15s,transform .06s}
+  .btn:hover{filter:brightness(1.06)}
+  .btn:active{transform:translateY(1px)}
+  .btn[disabled]{opacity:.7;cursor:default}
+  .btn.block{width:100%;margin-top:6px}
+  .btn.ghost{background:transparent;color:var(--ink-2);border-color:var(--line-strong)}
+  .btn.ghost:hover{background:var(--surface-2);filter:none}
+  .spinner{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;
+           border-top-color:transparent;animation:spin .7s linear infinite;display:none}
+  .btn.busy .spinner{display:inline-block}
+  .btn.busy .label{opacity:.85}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .form-msg{font-size:13px;margin-top:14px;padding:10px 12px;border-radius:var(--radius-sm);
+            background:var(--surface-2);color:var(--muted);border:1px solid var(--line)}
+  .form-msg.err{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+  .form-msg.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+
+  /* ---------- shell ---------- */
+  .topbar{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--surface) 92%,transparent);
+          backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .topbar .inner{max-width:1180px;margin:0 auto;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:14.5px}
+  .brand svg{width:26px;height:26px}
+  .who{display:flex;align-items:center;gap:8px;margin-inline-start:auto;font-size:12.5px;color:var(--muted)}
+  .who b{color:var(--ink);font-weight:600;font-size:13px}
+  .icon-btn{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;border:1px solid var(--line);
+            background:var(--surface-2);color:var(--ink-2);cursor:pointer;transition:background .15s,color .15s}
+  .icon-btn:hover{background:var(--bg-2);color:var(--ink)}
+  .icon-btn svg{width:17px;height:17px}
+  nav{display:flex;gap:2px;width:100%;overflow-x:auto;scrollbar-width:none}
+  nav::-webkit-scrollbar{display:none}
+  nav a{padding:8px 13px;border-radius:9px;color:var(--muted);font-size:13.5px;white-space:nowrap;
+        transition:background .15s,color .15s}
+  nav a:hover{color:var(--ink);background:var(--surface-2)}
+  nav a.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 20px 60px}
+  .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;margin-bottom:18px;flex-wrap:wrap}
+  .page-head h2{font-size:19px}
+  .page-head p{margin:4px 0 0;color:var(--muted);font-size:13px}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+        padding:18px;box-shadow:var(--shadow)}
+  .card + .card{margin-top:14px}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+  .card-head h3{font-size:14px}
+  .card-head .hint{font-size:12px;color:var(--muted)}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px;
+       display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden}
+  .kpi .label{font-size:12px;color:var(--muted)}
+  .kpi .value{font-size:28px;font-weight:600;letter-spacing:-.02em}
+  .kpi .value small{font-size:13px;color:var(--muted);font-weight:400;margin-inline-start:4px}
+  .kpi::after{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.9}
+  .kpi.ok::after{background:var(--ok)} .kpi.warn::after{background:var(--warn)} .kpi.demo::after{background:var(--demo)}
+  .grid-2{display:grid;grid-template-columns:1.35fr .65fr;gap:14px}
+  @media (max-width:860px){.grid-2{grid-template-columns:1fr}}
+
+  .ring-wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .ring{width:132px;height:132px;flex:0 0 auto;transform:rotate(-90deg)}
+  .ring circle{fill:none;stroke-width:12;stroke-linecap:round}
+  .ring .track{stroke:var(--ring-track)}
+  .ring .val{stroke:var(--accent);stroke-dasharray:var(--c);stroke-dashoffset:var(--c);
+             transition:stroke-dashoffset .9s cubic-bezier(.2,.7,.2,1)}
+  .legend{display:grid;gap:8px;font-size:13px;color:var(--ink-2);min-width:150px}
+  .legend div{display:flex;align-items:center;gap:8px}
+  .legend .sw{width:9px;height:9px;border-radius:3px;flex:0 0 auto}
+  .legend b{margin-inline-start:auto;font-variant-numeric:tabular-nums;color:var(--ink)}
+
+  .dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--muted)}
+  .dot.on{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent)}
+  .dot.off{background:var(--warn)}
+  .dot.never{background:var(--line-strong)}
+  .badge{font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--surface-2);
+         color:var(--ink-2);white-space:nowrap;flex:0 0 auto;border:1px solid var(--line)}
+  .badge.on{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+  .badge.off{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+  .badge.demo{background:var(--demo-soft);color:var(--demo);border-color:transparent}
+
+  .rows{display:flex;flex-direction:column}
+  .row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px;padding:13px 2px;
+       border-bottom:1px solid var(--line);font-size:14px}
+  .row:last-child{border-bottom:0}
+  .row .main{flex:1 1 210px;min-width:0}
+  .row .name{overflow-wrap:anywhere;font-weight:500;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .row .meta{color:var(--muted);font-size:12px;margin-top:3px;overflow-wrap:anywhere}
+  .row .seen{color:var(--ink-2);font-size:12px;margin-top:3px}
+  .row .side{display:flex;align-items:center;gap:8px;flex:0 0 auto;white-space:nowrap}
+  @media (max-width:520px){
+    .row .side{width:100%;justify-content:flex-start}
+  }
+  .stale{height:3px;border-radius:2px;background:var(--line);margin-top:7px;overflow:hidden;max-width:220px}
+  .stale i{display:block;height:100%;background:var(--ok);border-radius:2px;transition:width .5s}
+  .stale.warn i{background:var(--warn)} .stale.never i{background:var(--line-strong)}
+
+  .status-list{display:grid;gap:10px;font-size:13px}
+  .status-list .item{display:flex;align-items:center;justify-content:space-between;gap:10px;
+                     padding:9px 0;border-bottom:1px solid var(--line)}
+  .status-list .item:last-child{border-bottom:0}
+  .status-list .k{color:var(--muted)}
+  .status-list .v{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:500}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:999px;
+        background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2)}
+  .pill.ok{background:var(--ok-soft);color:var(--ok);border-color:transparent}
+  .pill.warn{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+  .pill.bad{background:var(--bad-soft);color:var(--bad);border-color:transparent}
+
+  select{width:100%;padding:11px 12px;border-radius:var(--radius-sm);border:1px solid var(--line-strong);
+         background:var(--surface-2);color:var(--ink);font:inherit;font-size:14px}
+  select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
+  .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+  .toolbar .grow{flex:1 1 220px;min-width:180px}
+
+  table{width:100%;border-collapse:collapse;font-size:13.5px}
+  th,td{text-align:start;padding:11px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  tbody tr{transition:background .12s}
+  tbody tr:hover{background:var(--surface-2)}
+  tbody tr:last-child td{border-bottom:0}
+  .scroll{overflow-x:auto;margin:0 -4px}
+
+  .empty{padding:34px 18px;text-align:center;color:var(--muted);font-size:13.5px;line-height:1.9}
+  .empty .big{font-size:15px;color:var(--ink);font-weight:600;margin-bottom:6px}
+  .skeleton{height:44px;border-radius:10px;margin-bottom:8px;
+            background:linear-gradient(90deg,var(--surface-2) 25%,var(--bg-2) 37%,var(--surface-2) 63%);
+            background-size:400% 100%;animation:shimmer 1.4s infinite}
+  @keyframes shimmer{0%{background-position:100% 0}100%{background-position:-100% 0}}
+
+  /* view enter: short, once, never in the way of a click */
+  .view-in{animation:rise .22s ease both}
+  .view-in > *{animation:rise .26s ease both}
+  .view-in > *:nth-child(2){animation-delay:.04s}
+  .view-in > *:nth-child(3){animation-delay:.08s}
+  @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  .toasts{position:fixed;inset-inline-start:50%;transform:translateX(-50%);bottom:22px;z-index:60;
+          display:flex;flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+  .toast{pointer-events:auto;display:flex;align-items:center;gap:9px;padding:11px 16px;border-radius:12px;
+         background:var(--ink);color:var(--bg);font-size:13.5px;box-shadow:0 12px 30px -12px rgba(0,0,0,.5);
+         animation:toastIn .22s ease both}
+  .toast.err{background:var(--bad);color:#fff}
+  .toast.ok{background:var(--ok);color:#fff}
+  @keyframes toastIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+
+  .banner{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;justify-content:center;
+          padding:9px 14px;background:var(--warn-soft);color:var(--warn);font-size:13px;
+          border-bottom:1px solid color-mix(in srgb,var(--warn) 25%,transparent)}
+  .banner button{border:1px solid currentColor;background:transparent;color:inherit;border-radius:8px;
+                 padding:4px 10px;font:inherit;font-size:12px;cursor:pointer}
+  iframe{width:100%;height:72vh;min-height:420px;border:1px solid var(--line);border-radius:var(--radius-sm);
+         background:var(--surface-2);display:block}
+  .fine{color:var(--muted);font-size:12px;line-height:1.8}
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none !important;transition:none !important}
+  }
 </style>
 </head>
 <body>
-<div class="appbar">
-  <div class="inner">
-    <span class="brand">لوحة المتابعة</span>
-    <span class="who" id="whoSmall"></span>
-    <button class="ghost hidden" id="logoutBtn" type="button">خروج</button>
-    <nav id="nav" class="hidden">
-      <a href="#/dashboard" data-view="dashboard">لوحة المعلومات</a>
-      <a href="#/devices" data-view="devices">الأجهزة</a>
-      <a href="#/trips" data-view="trips">الرحلات</a>
-      <a href="#/map" data-view="map">الخريطة</a>
-      <a href="#/reports" data-view="reports">التقارير</a>
-      <a href="#/alerts" data-view="alerts">التنبيهات</a>
-    </nav>
-  </div>
-</div>
 
-<div class="wrap">
-  <div class="sub" id="sub">سجّل الدخول لترى ما يخصّك فقط</div>
-
-  <div class="card" id="loginCard">
-    <label for="u">اسم المستخدم</label>
-    <input id="u" autocomplete="username" autocapitalize="off" spellcheck="false">
-    <label for="p">كلمة المرور</label>
-    <input id="p" type="password" autocomplete="current-password">
-    <button id="loginBtn" type="button">دخول</button>
-    <div class="msg" id="loginMsg">الجلسة تنتهي بعد ١٢ ساعة، ويتم تسجيل الخروج عند إغلاق المتصفح أو الضغط على خروج.</div>
-  </div>
-
-  <section id="view-dashboard" class="view hidden">
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:10px">لوحة المعلومات</div>
-      <div class="stats" id="stats"></div>
-      <div class="msg" id="dashMsg"></div>
+<!-- ============ login ============ -->
+<div class="auth" id="authScreen">
+  <div class="auth-brand">
+    <div class="mark">
+      <svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="1" width="30" height="30" rx="9" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".35"/>
+        <path d="M9 21c3.5 0 4-9 7.5-9S20 21 23 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="16" cy="12" r="2.6" fill="currentColor"/>
+      </svg>
+      <span>منصة التتبّع</span>
     </div>
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:6px">أنت</div>
-      <div class="row">
-        <div>
-          <div id="whoName">—</div>
-          <div class="meta" id="whoRole">—</div>
-          <div class="caps" id="whoCaps"></div>
+    <div class="auth-copy">
+      <h1>كل مركبة، وكل إشارة، في مكان واحد.</h1>
+      <p>لوحة واحدة تُظهر من يعمل الآن، ومن انقطع، ومن لم يُركّب بعد. الأرقام مقيسة من الإشارات نفسها، لا مقدّرة.</p>
+      <div class="auth-points">
+        <div><i></i><span>مواقع حقيقية على الخريطة، مع الانقطاعات ظاهرة لا مخفية</span></div>
+        <div><i></i><span>حالة كل جهاز: متصل، متأخر، أو لم يرسل بعد</span></div>
+        <div><i></i><span>بيانات تجريبية معلَّمة بوضوح، لا تختلط بمركبة حقيقية</span></div>
+      </div>
+    </div>
+    <svg class="route" viewBox="0 0 420 90" aria-hidden="true" style="--len:520">
+      <path d="M8 70 C 70 70, 80 24, 140 24 S 210 66, 268 60 S 350 18, 412 22"/>
+      <circle cx="412" cy="22" r="4.5"/>
+    </svg>
+  </div>
+  <div class="auth-form">
+    <div class="auth-card">
+      <div style="display:flex;justify-content:flex-end;margin-bottom:18px">
+        <button class="icon-btn" id="themeAuth" type="button" aria-label="تبديل الوضع الليلي" title="الوضع الليلي / النهاري">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        </button>
+      </div>
+      <h2>تسجيل الدخول</h2>
+      <p class="lead">سجّل الدخول لترى ما يخصّك فقط، حسب دورك في الشركة.</p>
+      <div class="field">
+        <label for="u">اسم المستخدم</label>
+        <div class="box"><input id="u" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
+      </div>
+      <div class="field">
+        <label for="p">كلمة المرور</label>
+        <div class="box">
+          <input id="p" type="password" autocomplete="current-password">
+          <button class="peek" id="peek" type="button" aria-label="إظهار كلمة المرور">إظهار</button>
         </div>
       </div>
+      <button class="btn block" id="loginBtn" type="button">
+        <span class="spinner"></span><span class="label">دخول</span>
+      </button>
+      <div class="form-msg" id="loginMsg">الجلسة تنتهي بعد ١٢ ساعة. لا يوجد توكن في الرابط بعد اليوم.</div>
     </div>
-  </section>
-
-  <section id="view-devices" class="view hidden">
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:6px">الأجهزة المسموح لك بها</div>
-      <div class="meta" id="devicesNote"></div>
-      <div id="devices"></div>
-      <div class="msg hidden" id="devicesMsg"></div>
-    </div>
-  </section>
-
-  <section id="view-trips" class="view hidden">
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:10px">الرحلات</div>
-      <label for="tripDevice">الجهاز</label>
-      <select id="tripDevice"></select>
-      <div class="msg hidden" id="tripsMsg"></div>
-      <div class="scroll"><table id="tripsTable" class="hidden">
-        <thead><tr><th>البداية</th><th>النهاية</th><th>المسافة</th><th>المدة</th><th>متوسط السرعة</th></tr></thead>
-        <tbody id="tripsBody"></tbody>
-      </table></div>
-      <div class="empty hidden" id="tripsEmpty">لا توجد رحلة مسجّلة لهذا الجهاز بعد.</div>
-      <div class="meta" id="gapsNote" style="margin-top:8px"></div>
-    </div>
-  </section>
-
-  <section id="view-map" class="view hidden">
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:10px">الخريطة</div>
-      <label for="mapDevice">الجهاز</label>
-      <select id="mapDevice"></select>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <button class="ghost" id="mapOpen" type="button">فتح الخريطة في تبويب مستقل</button>
-      </div>
-      <div class="meta" style="margin:10px 0">الخريطة تعمل بجلستك داخل اللوحة: لا يوجد توكن في الرابط.</div>
-      <iframe id="mapFrame" title="الخريطة" loading="lazy"></iframe>
-    </div>
-  </section>
-
-  <section id="view-reports" class="view hidden">
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:10px">التقارير</div>
-      <div class="todo">لم تُبنَ بعد.</div>
-      <div class="meta" style="margin-top:8px">
-        ما ستحتويه حين تُبنى: تقرير مسافة يومي لكل جهاز، وتجميع شهري، وتصدير CSV وPDF.
-        الأرقام التي ستعتمد عليها موجودة الآن في شاشة الرحلات وفي /api/trips.
-      </div>
-    </div>
-  </section>
-
-  <section id="view-alerts" class="view hidden">
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:10px">التنبيهات</div>
-      <div class="todo">لم تُبنَ بعد.</div>
-      <div class="meta" style="margin-top:8px">
-        ما ستحتويه حين تُبنى: قواعد تنبيه (تجاوز سرعة، خروج من منطقة، انقطاع طويل، تشغيل خارج الدوام)
-        وسجل لكل تنبيه مع من رآه ومتى. لا توجد قاعدة واحدة تعمل اليوم.
-      </div>
-    </div>
-  </section>
-
-  <section id="view-admin" class="view hidden">
-    <div class="card">
-      <div style="font-size:15px;margin-bottom:6px">الإدارة</div>
-      <div class="meta" id="adminNote"></div>
-    </div>
-  </section>
+  </div>
 </div>
+
+<!-- ============ app shell ============ -->
+<div id="appShell" class="hidden">
+  <div class="banner hidden" id="connBanner">
+    <span id="connText">الاتصال انقطع</span>
+    <button id="connRetry" type="button">إعادة المحاولة</button>
+  </div>
+  <header class="topbar">
+    <div class="inner">
+      <div class="brand">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="1" y="1" width="30" height="30" rx="9" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".35"/>
+          <path d="M9 21c3.5 0 4-9 7.5-9S20 21 23 21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="16" cy="12" r="2.6" fill="currentColor"/>
+        </svg>
+        <span>لوحة المتابعة</span>
+      </div>
+      <div class="who">
+        <span class="dot" id="whoDot"></span>
+        <span><b id="whoName">—</b><span id="whoRole" style="margin-inline-start:6px"></span></span>
+        <button class="icon-btn" id="themeBtn" type="button" aria-label="تبديل الوضع الليلي" title="الوضع الليلي / النهاري">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        </button>
+        <button class="icon-btn" id="logoutBtn" type="button" aria-label="خروج" title="خروج">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M15 17l5-5-5-5M20 12H9M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6"/></svg>
+        </button>
+      </div>
+      <nav id="nav">
+        <a href="#/dashboard" data-view="dashboard">لوحة المعلومات</a>
+        <a href="#/devices" data-view="devices">الأجهزة</a>
+        <a href="#/trips" data-view="trips">الرحلات</a>
+        <a href="#/map" data-view="map">الخريطة</a>
+        <a href="#/reports" data-view="reports">التقارير</a>
+        <a href="#/alerts" data-view="alerts">التنبيهات</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- dashboard -->
+    <section id="view-dashboard" class="view hidden">
+      <div class="page-head">
+        <div>
+          <h2>لوحة المعلومات</h2>
+          <p id="dashSub">حالة الأسطول الآن</p>
+        </div>
+        <span class="pill" id="dashHealth"><span class="dot"></span><span id="dashHealthText">جارٍ الفحص…</span></span>
+      </div>
+      <div class="kpis" id="stats">
+        <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+      </div>
+      <div class="grid-2" style="margin-top:14px">
+        <div class="card">
+          <div class="card-head"><h3>الأجهزة التي تحتاج انتباهك</h3><span class="hint" id="attentionHint"></span></div>
+          <div class="rows" id="attention"><div class="skeleton"></div><div class="skeleton"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>حالة الأسطول</h3></div>
+          <div class="ring-wrap">
+            <svg class="ring" viewBox="0 0 120 120" id="ring" aria-hidden="true">
+              <circle class="track" cx="60" cy="60" r="52"></circle>
+              <circle class="val" cx="60" cy="60" r="52" id="ringVal" style="--c:326"></circle>
+            </svg>
+            <div class="legend" id="legend"></div>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><h3>حالة الخدمة</h3><span class="hint">تُفحص كل ٢٠ ثانية</span></div>
+        <div class="status-list" id="health">
+          <div class="item"><span class="k">الخدمة</span><span class="v">جارٍ الفحص…</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- devices -->
+    <section id="view-devices" class="view hidden">
+      <div class="page-head">
+        <div><h2>الأجهزة</h2><p id="devicesNote">ما يسمح لك دورك برؤيته</p></div>
+      </div>
+      <div class="card">
+        <div class="rows" id="devices"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+        <div class="form-msg hidden" id="devicesMsg"></div>
+      </div>
+    </section>
+
+    <!-- trips -->
+    <section id="view-trips" class="view hidden">
+      <div class="page-head">
+        <div><h2>الرحلات</h2><p>مسافة مقيسة من الإشارات، والانقطاعات لا تُحسب مسافة</p></div>
+      </div>
+      <div class="card">
+        <div class="toolbar">
+          <div class="grow">
+            <label for="tripDevice" style="display:block;font-size:12.5px;color:var(--muted);margin-bottom:6px">الجهاز</label>
+            <select id="tripDevice"></select>
+          </div>
+        </div>
+        <div class="form-msg hidden" id="tripsMsg"></div>
+        <div class="scroll"><table id="tripsTable" class="hidden">
+          <thead><tr><th>البداية</th><th>النهاية</th><th>المسافة</th><th>المدة</th><th>متوسط السرعة</th></tr></thead>
+          <tbody id="tripsBody"></tbody>
+        </table></div>
+        <div class="empty hidden" id="tripsEmpty"></div>
+        <div class="fine" id="gapsNote" style="margin-top:10px"></div>
+      </div>
+    </section>
+
+    <!-- map -->
+    <section id="view-map" class="view hidden">
+      <div class="page-head">
+        <div><h2>الخريطة</h2><p>الموقع الحالي والمسار، بجلسة الدخول — لا يوجد توكن في الرابط</p></div>
+      </div>
+      <div class="card">
+        <div class="toolbar">
+          <div class="grow">
+            <label for="mapDevice" style="display:block;font-size:12.5px;color:var(--muted);margin-bottom:6px">الجهاز</label>
+            <select id="mapDevice"></select>
+          </div>
+          <button class="btn ghost" id="mapOpen" type="button">فتح في تبويب مستقل</button>
+        </div>
+        <iframe id="mapFrame" title="الخريطة" loading="lazy"></iframe>
+      </div>
+    </section>
+
+    <!-- reports -->
+    <section id="view-reports" class="view hidden">
+      <div class="page-head"><div><h2>التقارير</h2><p>لم تُبنَ بعد</p></div></div>
+      <div class="card">
+        <div class="empty">
+          <div class="big">لا يوجد تقرير جاهز بعد</div>
+          ما ستحتويه هذه الشاشة: مسافة يومية لكل جهاز، تجميع شهري، وتصدير CSV وPDF.<br>
+          الأرقام التي ستُبنى عليها موجودة الآن في <a href="#/trips">شاشة الرحلات</a>.
+        </div>
+      </div>
+    </section>
+
+    <!-- alerts -->
+    <section id="view-alerts" class="view hidden">
+      <div class="page-head"><div><h2>التنبيهات</h2><p>لم تُبنَ بعد</p></div></div>
+      <div class="card">
+        <div class="empty">
+          <div class="big">لا توجد قاعدة تنبيه واحدة تعمل اليوم</div>
+          ما ستحتويه: تجاوز سرعة، خروج من منطقة، انقطاع طويل، تشغيل خارج الدوام، وسجل لكل تنبيه مع من رآه ومتى.
+        </div>
+      </div>
+    </section>
+
+    <!-- admin -->
+    <section id="view-admin" class="view hidden">
+      <div class="page-head"><div><h2>الإدارة</h2><p>لم تُبنَ بعد</p></div></div>
+      <div class="card"><div class="empty" id="adminNote"></div></div>
+    </section>
+  </main>
+</div>
+
+<div class="toasts" id="toasts"></div>
 
 <script>
 const API = "https://tracker-api-2dee.onrender.com";
 const KEY = "tracker_session";
-let me = null;
-let devices = [];
+const THEME_KEY = "tracker_theme";
+let me = null, devices = [], offlineAfter = 300, lastHealth = null;
 
-function token() { return sessionStorage.getItem(KEY) || ""; }
-function setToken(t) { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); }
 function $(id) { return document.getElementById(id); }
 function show(el, on) { el.classList.toggle("hidden", !on); }
-function msg(el, text, kind) { el.textContent = text; el.className = "msg" + (kind ? " " + kind : ""); show(el, true); }
+function token() { return sessionStorage.getItem(KEY) || ""; }
+function setToken(t) { if (t) sessionStorage.setItem(KEY, t); else sessionStorage.removeItem(KEY); }
 
+/* ---------- theme ---------- */
+function applyTheme(t) {
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* private mode */ }
+}
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem(THEME_KEY); } catch (e) { /* private mode */ }
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(saved || (prefersDark ? "dark" : "light"));
+}
+function toggleTheme() {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  applyTheme(next);
+  toast("ok", next === "dark" ? "الوضع الليلي" : "الوضع النهاري");
+}
+initTheme();
+
+/* ---------- feedback ---------- */
+function toast(kind, text) {
+  const el = document.createElement("div");
+  el.className = "toast " + (kind || "");
+  el.textContent = text;
+  $("toasts").appendChild(el);
+  setTimeout(() => { el.style.opacity = "0"; el.style.transform = "translateY(8px)"; }, 2600);
+  setTimeout(() => el.remove(), 3000);
+}
+function busy(btn, on) {
+  if (!btn) return;
+  btn.classList.toggle("busy", on);
+  btn.disabled = on;
+}
+function msg(el, text, kind) {
+  el.textContent = text;
+  el.className = "form-msg" + (kind ? " " + kind : "");
+  show(el, true);
+}
+function countUp(el, to, suffix) {
+  const from = 0, dur = 620, t0 = performance.now();
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const fmt = n => (Number.isInteger(to) ? Math.round(n) : n.toFixed(1));
+  if (reduce || !to) { el.innerHTML = fmt(to) + (suffix ? "<small>" + suffix + "</small>" : ""); return; }
+  function step(t) {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.innerHTML = fmt(from + (to - from) * e) + (suffix ? "<small>" + suffix + "</small>" : "");
+    if (k < 1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+
+/* ---------- api ---------- */
 async function call(path, opts) {
   const init = Object.assign({ cache: "no-store", credentials: "include" }, opts || {});
   init.headers = Object.assign({}, init.headers || {});
   if (token()) init.headers["Authorization"] = "Bearer " + token();
   if (init.body) init.headers["Content-Type"] = "application/json";
-  return fetch(API + path, init);
+  const res = await fetch(API + path, init);
+  if (res.status === 401 && me) { setToken(""); me = null; renderAuth(); }
+  return res;
+}
+
+/* ---------- connection banner ---------- */
+let retryTimer = null, retryAt = 0;
+function offlineBanner(text) {
+  $("connText").textContent = text;
+  show($("connBanner"), true);
+}
+function hideBanner() { show($("connBanner"), false); }
+function scheduleRetry(secs) {
+  retryAt = Date.now() + secs * 1000;
+  if (retryTimer) clearInterval(retryTimer);
+  retryTimer = setInterval(() => {
+    const left = Math.max(0, Math.round((retryAt - Date.now()) / 1000));
+    $("connText").textContent = "الاتصال بالخدمة انقطع — إعادة المحاولة بعد " + left + " ثانية";
+    if (left <= 0) { clearInterval(retryTimer); retryTimer = null; $("connText").textContent = "جارٍ إعادة المحاولة…"; refreshAll(); }
+  }, 500);
+  $("connText").textContent = "الاتصال بالخدمة انقطع — إعادة المحاولة بعد " + secs + " ثانية";
+  show($("connBanner"), true);
 }
 
 const ROLE_NAMES = {
@@ -215,52 +566,39 @@ const CAP_NAMES = {
 };
 const VIEWS = ["dashboard", "devices", "trips", "map", "reports", "alerts", "admin"];
 
+/* ---------- auth ---------- */
 async function loadMe() {
-  const res = await call("/api/me");
-  if (!res.ok) { me = null; return false; }
-  const data = await res.json();
-  me = data.user;
-  return true;
+  try {
+    const res = await call("/api/me");
+    if (!res.ok) { me = null; return false; }
+    const data = await res.json();
+    me = data.user;
+    return true;
+  } catch (e) { me = null; return false; }
 }
 
-function renderMe() {
+function renderAuth() {
   const signedIn = !!me;
-  $("sub").textContent = me ? ("مسجّل باسم " + me.username) : "سجّل الدخول لترى ما يخصّك فقط";
-  show($("loginCard"), !me);
-  show($("nav"), signedIn);
-  show($("logoutBtn"), signedIn);
+  show($("authScreen"), !signedIn);
+  show($("appShell"), signedIn);
+  if (!signedIn) return;
   const roleLabel = ROLE_NAMES[me.role] || me.role;
   const displayName = me.name || me.username;
-  // For the admin account the name and the role are the same words; printing both reads as a
-  // glitch, so the role is only shown when it adds something.
-  $("whoSmall").textContent = me ? (displayName + (roleLabel && roleLabel !== displayName ? " · " + roleLabel : "")) : "";
-  if (!me) { VIEWS.forEach(v => show($("view-" + v), false)); return; }
   $("whoName").textContent = displayName;
-  const company = me.company ? (" · " + me.company) : "";
-  const group = me.group ? (" / " + me.group) : "";
-  $("whoRole").textContent = (roleLabel === displayName ? me.username : roleLabel) + company + group;
-  $("whoCaps").innerHTML = "";
-  (me.capabilities || []).forEach(c => {
-    const s = document.createElement("span");
-    s.className = "cap";
-    s.textContent = CAP_NAMES[c] || c;
-    $("whoCaps").appendChild(s);
-  });
+  $("whoRole").textContent = (roleLabel === displayName ? "" : roleLabel);
   const admin = (me.capabilities || []).some(c => c === "users.manage" || c === "devices.manage" || c === "tenants.manage");
-  show($("view-admin"), false);
   if (admin) {
     const parts = [];
     if ((me.capabilities || []).includes("users.manage")) parts.push("إدارة المستخدمين");
     if ((me.capabilities || []).includes("devices.manage")) parts.push("إدارة الأجهزة");
     if ((me.capabilities || []).includes("tenants.manage")) parts.push("إدارة الشركات");
-    $("adminNote").textContent = "هذه الصفحة تعرض فقط ما تسمح به صلاحياتك: " + parts.join(" · ") +
-      ". شاشات الإدارة نفسها لم تُبنَ بعد، وهذا ما ستراه هنا حين تُبنى.";
+    $("adminNote").textContent = "صلاحياتك الإدارية: " + parts.join(" · ") + ". شاشات الإدارة نفسها لم تُبنَ بعد، وهذا ما ستراه هنا حين تُبنى.";
+  } else {
+    $("adminNote").textContent = "لا تملك صلاحية إدارية.";
   }
 }
 
-// Arabic age, so "غير متصل" is not the only thing a row says. The clock time matters as much
-// as the age: "آخر ظهور 01:05" tells him when the vehicle stopped talking, "قبل 15 ساعة" tells
-// him how long ago that was.
+/* ---------- formatting ---------- */
 function fmtAge(seconds) {
   if (seconds < 0) return "";
   if (seconds < 60) return "قبل " + Math.round(seconds) + " ثانية";
@@ -268,7 +606,6 @@ function fmtAge(seconds) {
   if (seconds < 86400) return "قبل " + Math.round(seconds / 3600) + " ساعة";
   return "قبل " + Math.round(seconds / 86400) + " يوم";
 }
-
 function lastSeenText(d) {
   if (!d.last_seen || d.age_seconds < 0) return "لم يرسل أي موقع بعد";
   const at = new Date(d.last_seen);
@@ -276,19 +613,35 @@ function lastSeenText(d) {
   const mm = String(at.getMinutes()).padStart(2, "0");
   return "آخر ظهور " + hh + ":" + mm + " — " + fmtAge(d.age_seconds);
 }
+function fmtClock(iso) {
+  const d = new Date(iso);
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
 
+/* ---------- devices ---------- */
 async function loadDevices() {
-  const res = await call("/api/my/devices");
   const box = $("devices");
-  box.innerHTML = "";
-  if (res.status === 401) { me = null; renderMe(); return; }
-  if (!res.ok) { msg($("devicesMsg"), "تعذّر جلب الأجهزة (" + res.status + ").", "err"); return; }
-  const data = await res.json();
-  devices = data.devices || [];
-  // Short enough to fit a phone line without breaking a phrase in half.
+  try {
+    const res = await call("/api/my/devices");
+    if (res.status === 401) { renderAuth(); return; }
+    if (!res.ok) { msg($("devicesMsg"), "تعذّر جلب الأجهزة (" + res.status + ").", "err"); return; }
+    show($("devicesMsg"), false);
+    const data = await res.json();
+    devices = data.devices || [];
+    offlineAfter = data.offline_after_seconds || 300;
+    hideBanner();
+  } catch (e) {
+    scheduleRetry(8);
+    if (!devices.length) { box.innerHTML = ""; }
+    return;
+  }
   $("devicesNote").textContent = devices.length
-    ? (devices.length + " جهاز · الاتصال يحتاج تقريرًا كل " + Math.round((data.offline_after_seconds || 300) / 60) + " دقائق")
+    ? (devices.length + " جهاز · الاتصال يحتاج تقريرًا كل " + Math.round(offlineAfter / 60) + " دقائق")
     : "لا يوجد جهاز مسموح لك به بعد.";
+  box.innerHTML = "";
+  if (!devices.length) {
+    box.innerHTML = '<div class="empty"><div class="big">لا يوجد جهاز بعد</div>ركّب جهازًا أو اطلب من مدير النظام إضافته إلى نطاقك.</div>';
+  }
   devices.forEach(d => {
     const row = document.createElement("div");
     row.className = "row";
@@ -296,7 +649,18 @@ async function loadDevices() {
     main.className = "main";
     const name = document.createElement("div");
     name.className = "name";
-    name.textContent = d.id + (d.plate ? " — " + d.plate : "");
+    const dot = document.createElement("span");
+    dot.className = "dot " + (d.age_seconds < 0 ? "never" : (d.online ? "on" : "off"));
+    name.appendChild(dot);
+    const label = document.createElement("span");
+    label.textContent = d.id + (d.plate ? " — " + d.plate : "");
+    name.appendChild(label);
+    if (d.demo) {
+      const demoChip = document.createElement("span");
+      demoChip.className = "badge demo";
+      demoChip.textContent = "بيانات تجريبية";
+      name.appendChild(demoChip);
+    }
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.textContent = [d.model, d.company, d.group].filter(Boolean).join(" · ");
@@ -306,20 +670,21 @@ async function loadDevices() {
     main.appendChild(name);
     main.appendChild(meta);
     main.appendChild(seen);
+    if (d.age_seconds >= 0) {
+      const bar = document.createElement("div");
+      bar.className = "stale " + (d.online ? "" : "warn");
+      const i = document.createElement("i");
+      i.style.width = Math.max(4, Math.min(100, (d.age_seconds / offlineAfter) * 100)) + "%";
+      bar.appendChild(i);
+      main.appendChild(bar);
+    }
     const side = document.createElement("div");
     side.className = "side";
-    if (d.demo) {
-      const demoChip = document.createElement("span");
-      demoChip.className = "badge demo";
-      demoChip.textContent = "بيانات تجريبية";
-      side.appendChild(demoChip);
-    }
     const badge = document.createElement("span");
-    badge.className = "badge " + (d.online ? "on" : "off");
-    badge.textContent = d.online ? "متصل" : "غير متصل";
+    badge.className = "badge " + (d.age_seconds < 0 ? "" : (d.online ? "on" : "off"));
+    badge.textContent = d.age_seconds < 0 ? "لم يرسل" : (d.online ? "متصل" : "غير متصل");
     side.appendChild(badge);
     if ((me.capabilities || []).includes("positions.view")) {
-      // The map is a view inside this app, not a second link he has to keep.
       const link = document.createElement("a");
       link.href = "#/map?device=" + encodeURIComponent(d.id);
       link.textContent = "خريطة";
@@ -345,8 +710,6 @@ function fillDeviceSelects() {
       sel.appendChild(o);
     });
     if (keep && devices.some(d => d.id === keep)) sel.value = keep;
-    // Default to a device that is actually reporting, so opening a screen shows data instead
-    // of an empty table for a tracker that has never sent anything.
     else {
       const live = devices.find(d => d.online) || devices.find(d => d.age_seconds >= 0) || devices[0];
       if (live) sel.value = live.id;
@@ -354,107 +717,208 @@ function fillDeviceSelects() {
   });
 }
 
+/* ---------- dashboard ---------- */
 function renderDashboard() {
   const online = devices.filter(d => d.online).length;
-  const demo = devices.filter(d => d.demo).length;
   const never = devices.filter(d => d.age_seconds < 0).length;
-  const cells = [
-    { n: devices.length, l: "جهاز مسموح لك به" },
-    { n: online, l: "متصل الآن" },
-    { n: devices.length - online, l: "غير متصل" },
-    { n: demo, l: "منها بيانات تجريبية" },
-    { n: never, l: "لم يرسل موقعًا بعد" }
-  ];
+  const stale = devices.length - online - never;
+  const demo = devices.filter(d => d.demo).length;
   const box = $("stats");
   box.innerHTML = "";
-  cells.forEach(c => {
+  const cells = [
+    { n: devices.length, l: "جهاز مسموح لك به", cls: "" },
+    { n: online, l: "متصل الآن", cls: "ok" },
+    { n: stale, l: "متأخر عن التقرير", cls: "warn" },
+    { n: never, l: "لم يرسل موقعًا بعد", cls: "" },
+    { n: demo, l: "منها بيانات تجريبية", cls: "demo" }
+  ];
+  cells.forEach((c, i) => {
     const el = document.createElement("div");
-    el.className = "stat";
-    const n = document.createElement("div");
-    n.className = "n";
-    n.textContent = c.n;
+    el.className = "kpi " + c.cls;
     const l = document.createElement("div");
-    l.className = "l";
+    l.className = "label";
     l.textContent = c.l;
-    el.appendChild(n);
+    const v = document.createElement("div");
+    v.className = "value num";
     el.appendChild(l);
+    el.appendChild(v);
     box.appendChild(el);
+    setTimeout(() => countUp(v, c.n), 60 + i * 70);
   });
-  msg($("dashMsg"), devices.length
-    ? "الأرقام محسوبة الآن من حالة الأجهزة التي يسمح لك دورك برؤيتها."
-    : "لا يوجد جهاز مسموح لك به بعد.");
+
+  $("dashSub").textContent = devices.length
+    ? "آخر تحديث " + fmtClock(new Date().toISOString()) + " · " + Math.round(offlineAfter / 60) + " دقائق بلا تقرير = غير متصل"
+    : "لا يوجد جهاز مسموح لك به بعد";
+
+  const pct = devices.length ? Math.round((online / devices.length) * 100) : 0;
+  const ring = $("ringVal");
+  const c = 2 * Math.PI * 52;
+  ring.style.strokeDasharray = c;
+  ring.style.setProperty("--c", c);
+  ring.style.strokeDashoffset = c;
+  setTimeout(() => { ring.style.strokeDashoffset = c - (c * pct) / 100; }, 120);
+  $("legend").innerHTML = "";
+  [["متصل", online, "var(--ok)"], ["متأخر", stale, "var(--warn)"], ["لم يرسل", never, "var(--line-strong)"], ["تجريبي", demo, "var(--demo)"]]
+    .forEach(([label, value, color]) => {
+      const row = document.createElement("div");
+      row.innerHTML = '<span class="sw" style="background:' + color + '"></span><span>' + label +
+        '</span><b class="num">' + value + "</b>";
+      $("legend").appendChild(row);
+    });
+
+  const att = devices.filter(d => !d.online);
+  const attBox = $("attention");
+  attBox.innerHTML = "";
+  $("attentionHint").textContent = att.length ? att.length + " جهاز" : "";
+  if (!att.length) {
+    attBox.innerHTML = '<div class="empty" style="padding:18px"><div class="big">كل الأجهزة تُرسل الآن</div>لا شيء يحتاج تدخّلك.</div>';
+  } else {
+    att.slice(0, 5).forEach(d => {
+      const row = document.createElement("div");
+      row.className = "row";
+      const main = document.createElement("div");
+      main.className = "main";
+      const name = document.createElement("div");
+      name.className = "name";
+      name.textContent = d.id + (d.plate ? " — " + d.plate : "");
+      if (d.demo) {
+        const chip = document.createElement("span");
+        chip.className = "badge demo";
+        chip.textContent = "بيانات تجريبية";
+        name.appendChild(chip);
+      }
+      const seen = document.createElement("div");
+      seen.className = "seen";
+      seen.textContent = d.age_seconds < 0 ? "لم يرسل أي موقع بعد — تحقّق من التركيب أو من بطاقة الجهاز" : lastSeenText(d);
+      main.appendChild(name);
+      main.appendChild(seen);
+      const side = document.createElement("div");
+      side.className = "side";
+      const a = document.createElement("a");
+      a.href = "#/map?device=" + encodeURIComponent(d.id);
+      a.textContent = "افتح الخريطة";
+      side.appendChild(a);
+      row.appendChild(main);
+      row.appendChild(side);
+      attBox.appendChild(row);
+    });
+  }
 }
 
-function fmtClock(iso) {
-  const d = new Date(iso);
-  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+/* ---------- service health ---------- */
+async function loadHealth() {
+  const started = performance.now();
+  try {
+    const res = await fetch(API + "/healthz", { cache: "no-store" });
+    const j = await res.json().catch(() => ({}));
+    const ms = Math.round(performance.now() - started);
+    lastHealth = { ok: res.ok, db: j.db, positions: j.positions, events: j.events, ms, at: new Date() };
+    hideBanner();
+  } catch (e) {
+    lastHealth = { ok: false, at: new Date() };
+  }
+  renderHealth();
 }
 
+function renderHealth() {
+  const h = lastHealth;
+  const box = $("health");
+  const pill = $("dashHealth");
+  const pillText = $("dashHealthText");
+  if (!h || !h.ok) {
+    pill.className = "pill bad";
+    pillText.textContent = "الخدمة لا تُجيب";
+    box.innerHTML = '<div class="item"><span class="k">الخدمة</span><span class="v">لا رد — قد تكون نائمة</span></div>' +
+      '<div class="item"><span class="k">ما تفعله اللوحة</span><span class="v">تعيد المحاولة تلقائيًا</span></div>';
+    return;
+  }
+  const dbReady = h.db === "ready";
+  pill.className = "pill " + (dbReady ? "ok" : "warn");
+  pillText.textContent = dbReady ? "الخدمة تعمل" : "قاعدة البيانات تتصل";
+  box.innerHTML =
+    '<div class="item"><span class="k">الخدمة</span><span class="v">' + (dbReady ? "تعمل" : "تعمل، قاعدة البيانات تتصل") + "</span></div>" +
+    '<div class="item"><span class="k">قاعدة البيانات</span><span class="v">' + (dbReady ? "جاهزة" : "ليست جاهزة بعد") + "</span></div>" +
+    '<div class="item"><span class="k">إشارات مخزّنة</span><span class="v num">' + (h.positions ?? "—") + "</span></div>" +
+    '<div class="item"><span class="k">أحداث مسجّلة</span><span class="v num">' + (h.events ?? "—") + "</span></div>" +
+    '<div class="item"><span class="k">زمن الاستجابة</span><span class="v num">' + h.ms + " م.ث</span></div>" +
+    '<div class="item"><span class="k">آخر فحص</span><span class="v num">' + fmtClock(h.at.toISOString()) + "</span></div>";
+}
+
+/* ---------- trips ---------- */
 async function loadTrips() {
   const dev = $("tripDevice").value;
-  if (!dev) { $("tripsEmpty").textContent = "لا يوجد جهاز لعرض رحلاته."; show($("tripsEmpty"), true); show($("tripsTable"), false); return; }
-  show($("tripsMsg"), false);
-  const res = await call("/api/trips?limit=50&device=" + encodeURIComponent(dev));
-  if (!res.ok) { msg($("tripsMsg"), "تعذّر جلب الرحلات (" + res.status + ").", "err"); return; }
-  const data = await res.json();
-  const legs = (data.legs || []).slice().reverse();
   const body = $("tripsBody");
-  body.innerHTML = "";
-  legs.forEach(g => {
-    const tr = document.createElement("tr");
-    const cells = [
-      fmtClock(g.start),
-      fmtClock(g.end),
-      (g.distance_m / 1000).toFixed(2) + " كم",
-      Math.round(g.duration_s / 60) + " دقيقة",
-      g.avg_kmh ? (g.avg_kmh.toFixed(1) + " كم/س") : "—"
-    ];
-    cells.forEach(c => {
-      const td = document.createElement("td");
-      td.textContent = c;
-      tr.appendChild(td);
+  body.innerHTML = '<tr><td colspan="5"><div class="skeleton"></div></td></tr>';
+  if (!dev) {
+    show($("tripsTable"), false);
+    $("tripsEmpty").innerHTML = '<div class="big">لا يوجد جهاز لعرض رحلاته</div>';
+    show($("tripsEmpty"), true);
+    return;
+  }
+  try {
+    const res = await call("/api/trips?limit=50&device=" + encodeURIComponent(dev));
+    if (!res.ok) { show($("tripsTable"), false); msg($("tripsMsg"), "تعذّر جلب الرحلات (" + res.status + ").", "err"); return; }
+    show($("tripsMsg"), false);
+    const data = await res.json();
+    const legs = (data.legs || []).slice().reverse();
+    body.innerHTML = "";
+    legs.forEach(g => {
+      const tr = document.createElement("tr");
+      [fmtClock(g.start), fmtClock(g.end), (g.distance_m / 1000).toFixed(2) + " كم",
+       Math.round(g.duration_s / 60) + " دقيقة", g.avg_kmh ? g.avg_kmh.toFixed(1) + " كم/س" : "—"]
+        .forEach(c => { const td = document.createElement("td"); td.textContent = c; tr.appendChild(td); });
+      body.appendChild(tr);
     });
-    body.appendChild(tr);
-  });
-  show($("tripsTable"), legs.length > 0);
-  show($("tripsEmpty"), legs.length === 0);
-  const gaps = (data.gaps || []).length;
-  $("gapsNote").textContent = "المسافة المقيسة " + (data.measured_m / 1000).toFixed(2) + " كم · انقطاعات: " +
-    (gaps ? gaps + " (تُعرض كخط متقطع على الخريطة ولا تُحسب في المسافة)" : "لا يوجد");
+    show($("tripsTable"), legs.length > 0);
+    if (!legs.length) {
+      $("tripsEmpty").innerHTML = '<div class="big">لا رحلة مسجّلة لهذا الجهاز</div>' +
+        "الرحلة تبدأ عند أول إشارة، وتُقطع إذا مرّ " + Math.round(offlineAfter / 60) + " دقائق بلا تقرير.";
+      show($("tripsEmpty"), true);
+    } else show($("tripsEmpty"), false);
+    const gaps = (data.gaps || []).length;
+    $("gapsNote").textContent = "المسافة المقيسة " + (data.measured_m / 1000).toFixed(2) + " كم · انقطاعات: " +
+      (gaps ? gaps + " (تُعرض متقطعة على الخريطة ولا تُحسب في المسافة)" : "لا يوجد");
+  } catch (e) {
+    show($("tripsTable"), false);
+    msg($("tripsMsg"), "لا أصل إلى الخدمة الآن. سأعيد المحاولة.", "err");
+    scheduleRetry(8);
+  }
 }
 
-function mapSrc(dev) {
-  return "/map?embed=1&device=" + encodeURIComponent(dev);
-}
+/* ---------- map ---------- */
+function mapSrc(dev) { return "/map?embed=1&device=" + encodeURIComponent(dev); }
 
+/* ---------- router ---------- */
 function showView(name) {
-  // Signed out, the only thing on screen is the way in: a view left over from a link must not
-  // appear beside the login card.
   if (!me) { VIEWS.forEach(v => show($("view-" + v), false)); return; }
   const known = VIEWS.includes(name) ? name : "dashboard";
-  if (known === "admin" && me && !((me.capabilities || []).some(c => c === "users.manage" || c === "devices.manage" || c === "tenants.manage"))) {
-    return showView("dashboard");
-  }
-  VIEWS.forEach(v => show($("view-" + v), v === known));
+  VIEWS.forEach(v => {
+    const el = $("view-" + v);
+    const on = v === known;
+    show(el, on);
+    if (on) { el.classList.remove("view-in"); void el.offsetWidth; el.classList.add("view-in"); }
+  });
   $("nav").querySelectorAll("a").forEach(a => a.classList.toggle("active", a.dataset.view === known));
   if (known === "trips") loadTrips();
   if (known === "map") {
     const dev = $("mapDevice").value;
     if (dev) $("mapFrame").src = mapSrc(dev);
   }
+  if (known === "dashboard") { loadHealth(); renderDashboard(); }
 }
-
 function route() {
   const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "");
   const [name, query] = raw.split("?");
   const params = new URLSearchParams(query || "");
   const dev = params.get("device");
-  if (dev) { $("mapDevice").value = dev; }
+  if (dev) $("mapDevice").value = dev;
   showView(name || "dashboard");
 }
 
+/* ---------- events ---------- */
 $("loginBtn").addEventListener("click", async () => {
-  $("loginBtn").disabled = true;
+  const btn = $("loginBtn");
+  busy(btn, true);
   msg($("loginMsg"), "جارٍ الدخول…");
   try {
     const res = await fetch(API + "/api/login", {
@@ -467,25 +931,27 @@ $("loginBtn").addEventListener("click", async () => {
     setToken(data.token);
     me = data.user;
     $("p").value = "";
-    msg($("loginMsg"), "تم الدخول.", "ok");
-    renderMe();
-    await loadDevices();
+    renderAuth();
+    toast("ok", "تم الدخول");
+    await refreshAll();
     route();
   } catch (e) {
-    msg($("loginMsg"), "لا أصل إلى الخدمة الآن. جرّب بعد قليل.", "err");
-  } finally {
-    $("loginBtn").disabled = false;
-  }
+    msg($("loginMsg"), "لا أصل إلى الخدمة الآن. قد تكون نائمة — أعد المحاولة بعد لحظات.", "err");
+  } finally { busy(btn, false); }
 });
-
+$("peek").addEventListener("click", () => {
+  const p = $("p");
+  const on = p.type === "password";
+  p.type = on ? "text" : "password";
+  $("peek").textContent = on ? "إخفاء" : "إظهار";
+});
 $("logoutBtn").addEventListener("click", async () => {
   try { await call("/api/logout", { method: "POST" }); } catch (e) { /* local logout still applies */ }
-  setToken("");
-  me = null;
-  renderMe();
-  msg($("loginMsg"), "تم تسجيل الخروج.");
+  setToken(""); me = null; renderAuth();
+  toast("ok", "تم تسجيل الخروج");
 });
-
+$("themeBtn").addEventListener("click", toggleTheme);
+$("themeAuth").addEventListener("click", toggleTheme);
 $("tripDevice").addEventListener("change", loadTrips);
 $("mapDevice").addEventListener("change", () => {
   const dev = $("mapDevice").value;
@@ -495,11 +961,22 @@ $("mapOpen").addEventListener("click", () => {
   const dev = $("mapDevice").value;
   if (dev) window.open(mapSrc(dev), "_blank", "noopener");
 });
+$("connRetry").addEventListener("click", () => { hideBanner(); refreshAll(); });
 window.addEventListener("hashchange", route);
+window.addEventListener("offline", () => offlineBanner("جهازك غير متصل بالإنترنت"));
+window.addEventListener("online", () => { hideBanner(); refreshAll(); });
+
+async function refreshAll() {
+  if (!me) return;
+  await loadDevices();
+  await loadHealth();
+  if ((location.hash || "").includes("trips")) loadTrips();
+}
 
 (async () => {
-  if (await loadMe()) { renderMe(); await loadDevices(); route(); }
-  else { renderMe(); }
+  if (await loadMe()) { renderAuth(); await refreshAll(); route(); }
+  else { renderAuth(); }
+  setInterval(() => { if (me) { loadHealth(); } }, 20000);
 })();
 </script>
 </body>
