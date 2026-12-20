@@ -157,6 +157,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/admin/users/{id}", s.adminUpdateUser)
 	mux.HandleFunc("POST /api/admin/users/{id}/password", s.adminResetPassword)
 	mux.HandleFunc("POST /api/admin/users/{id}/disabled", s.adminSetDisabled)
+	mux.HandleFunc("DELETE /api/admin/users/{id}", s.adminDeleteUser)
+	mux.HandleFunc("GET /api/admin/billing", s.billingData)
+	mux.HandleFunc("POST /api/admin/subscriptions", s.adminSetSubscription)
+	mux.HandleFunc("POST /api/admin/invoices", s.adminCreateInvoice)
+	mux.HandleFunc("POST /api/admin/invoices/{id}/paid", s.adminMarkInvoicePaid)
 	mux.HandleFunc("POST /api/admin/devices/{imei}", s.adminUpdateDevice)
 	mux.HandleFunc("GET /api/my/devices", s.myDevices)
 	// One app, one entry: /app is the address the person is given, and /panel keeps working

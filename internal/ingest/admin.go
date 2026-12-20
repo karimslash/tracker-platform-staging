@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -170,6 +171,29 @@ func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		password, generated = p, true
+	}
+	// The plan is checked before anything is written. A company that bought three seats gets
+	// three, and the refusal says which limit it hit rather than only that it failed.
+	if b, ok := s.billingStore(); ok {
+		if sub, serr := b.Subscription(r.Context(), body.Company); serr == nil {
+			plans, perr := b.ListPlans(r.Context())
+			if perr == nil {
+				for _, pl := range plans {
+					if pl.ID != sub.PlanID {
+						continue
+					}
+					if lerr := auth.CheckUserLimit(pl, sub.Users); lerr != nil {
+						var lim *auth.ErrPlanLimit
+						if errors.As(lerr, &lim) {
+							writeJSON(w, http.StatusConflict, map[string]any{
+								"error": "خطة " + pl.Name + " تسمح بـ " + strconv.Itoa(lim.Limit) + " مستخدمين، والشركة عندها " + strconv.Itoa(lim.Used) + ".",
+							})
+							return
+						}
+					}
+				}
+			}
+		}
 	}
 	person, err := auth.NewUser(body.Username, body.Name, role, body.Company, body.Group, password)
 	if err != nil {
@@ -454,4 +478,35 @@ func (s *Server) adminCreateCompany(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit("company.created", id, actor.Username+" أنشأ شركة "+id)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": id})
+}
+
+// adminDeleteUser removes a person entirely. Disabling is the normal answer for someone who
+// left; this is for a mistake - a test account, a duplicate, a typo - and it refuses to remove
+// the account doing the removing.
+func (s *Server) adminDeleteUser(w http.ResponseWriter, r *http.Request) {
+	actor := s.adminCaller(w, r, auth.CapUsers)
+	if actor == nil {
+		return
+	}
+	adm, ok := s.adminStore()
+	if !ok {
+		s.notReady(w)
+		return
+	}
+	target, err := adm.UserByID(r.PathValue("id"))
+	if err != nil || !auth.CanManageCompany(actor, target.Company) {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "مستخدم غير موجود"})
+		return
+	}
+	if target.ID == actor.ID {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "لا يمكنك حذف حسابك أنت"})
+		return
+	}
+	if err := adm.DeleteUser(r.Context(), target.ID); err != nil {
+		s.Log.Error("delete user", "err", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "تعذّر حذف المستخدم"})
+		return
+	}
+	s.audit("user.deleted", target.Username, actor.Username+" حذف "+target.Username)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

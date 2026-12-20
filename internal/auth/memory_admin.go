@@ -151,3 +151,21 @@ var _ Admin = (*Memory)(nil)
 
 // ErrPasswordTooShort is the one password rule the product states out loud.
 var ErrPasswordTooShort = errors.New("auth: a password must be at least 10 characters")
+
+// DeleteUser removes a person from memory, with their sessions.
+func (m *Memory) DeleteUser(ctx context.Context, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	u, ok := m.byID[userID]
+	if !ok {
+		return ErrNotFound
+	}
+	delete(m.byID, userID)
+	delete(m.users, NormalizeUsername(u.Username))
+	for token, s := range m.sessions {
+		if s.UserID == userID {
+			delete(m.sessions, token)
+		}
+	}
+	return nil
+}

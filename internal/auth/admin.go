@@ -25,6 +25,10 @@ type Admin interface {
 	SetPassword(ctx context.Context, userID, password string) error
 	SetDisabled(ctx context.Context, userID string, disabled bool) error
 	SetDevices(ctx context.Context, userID string, refs []string) error
+	// DeleteUser removes a person entirely. It exists for a mistake - a test account, a
+	// duplicate, a typo - not for a person who left: that is what disabling is for, because
+	// the trips they drove are still theirs.
+	DeleteUser(ctx context.Context, userID string) error
 }
 
 // Company is a tenant: the unit permissions are scoped to.

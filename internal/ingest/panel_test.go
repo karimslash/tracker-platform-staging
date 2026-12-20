@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -47,12 +48,20 @@ func newPanelServer(t *testing.T) (*Server, *store.Memory) {
 		mk("client", "عميل", "client", "karim", "", "karim-phone"),
 		mk("viewer", "مشاهد", "viewer", "karim", "", "karim-phone"),
 	}
+	accounts := auth.NewMemory(users)
+	// The fixture's companies are on the unlimited plan: these tests are about permissions and
+	// scoping, and a plan limit firing in the middle of them would be a different test's noise.
+	for _, c := range []string{"karim", "other"} {
+		_ = accounts.SetSubscription(context.Background(), auth.Subscription{
+			CompanyID: c, PlanID: "fleet", Status: "active",
+		})
+	}
 	s := &Server{
 		Reg:   reg,
 		Store: mem,
 		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Token: "owner-token",
-		Auth:  auth.NewMemory(users),
+		Auth:  accounts,
 		Now:   func() time.Time { return now },
 	}
 	return s, mem
@@ -480,7 +489,8 @@ func TestLoginSaysServiceWakingWhileTheAccountStoreIsEmpty(t *testing.T) {
 func TestPanelHasARealAdminScreen(t *testing.T) {
 	page := string(panelHTML)
 	for _, want := range []string{`id="view-admin"`, `id="userForm"`, `id="usersTable"`,
-		`id="devTable"`, `id="companyForm"`, `id="fRole"`, `id="fCompany"`} {
+		`id="devTable"`, `id="companyForm"`, `id="fRole"`, `id="fCompany"`,
+		`id="billingRows"`, `id="invoiceTable"`, `id="planForm"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the admin screen is missing %s", want)
 		}

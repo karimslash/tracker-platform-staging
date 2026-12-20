@@ -212,7 +212,13 @@ type Memory struct {
 	byID      map[string]*User
 	sessions  map[string]Session
 	companies map[string]string
+	plans     map[string]Plan
+	subs      map[string]Subscription
+	invoices  []Invoice
 	now       func() time.Time
+	// DeviceCount lets a test tell the memory store how many devices a company has, without
+	// teaching it about the device registry it deliberately knows nothing about.
+	DeviceCount func(companyID string) int
 }
 
 // NewMemory builds a store from a list of users.

@@ -95,3 +95,13 @@ func (l *Lazy) Admin() (Admin, bool) {
 	a, ok := s.(Admin)
 	return a, ok
 }
+
+// Billing exposes the plans and invoices surface when the attached store has one.
+func (l *Lazy) Billing() (Billing, bool) {
+	s, err := l.get()
+	if err != nil {
+		return nil, false
+	}
+	b, ok := s.(Billing)
+	return b, ok
+}

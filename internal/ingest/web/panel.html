@@ -574,6 +574,52 @@
       </div>
 
       <div class="card" style="margin-top:14px">
+        <div class="card-head">
+          <h3>الخطة والاشتراك</h3>
+          <div class="toolbar" style="margin:0">
+            <label for="billCompany" class="fine" style="margin:0 8px 0 0">الشركة</label>
+            <select id="billCompany" style="width:auto"></select>
+          </div>
+        </div>
+        <div class="rows" id="billingRows"><div class="skeleton"></div></div>
+        <div class="fine" id="billingNote" style="margin-top:8px"></div>
+
+        <form id="planForm" class="admin-form hidden" style="margin-top:12px">
+          <div class="admin-grid">
+            <div><label for="planSelect">الخطة</label><select id="planSelect"></select></div>
+            <div><label for="planStatus">الحالة</label>
+              <select id="planStatus">
+                <option value="trial">تجربة</option>
+                <option value="active">نشط</option>
+                <option value="past_due">متأخر</option>
+                <option value="canceled">ملغى</option>
+              </select>
+            </div>
+            <div><label for="planRenews">تاريخ التجديد</label><input id="planRenews" type="date"></div>
+            <div><label for="planNote">ملاحظة</label><input id="planNote"></div>
+          </div>
+          <div class="form-msg hidden" id="planMsg"></div>
+          <div class="toolbar" style="margin-top:10px"><button class="btn" type="submit">حفظ الخطة</button></div>
+        </form>
+
+        <div class="card-head" style="margin-top:16px"><h3>الفواتير</h3><span class="hint" id="invoiceHint"></span></div>
+        <div class="scroll"><table id="invoiceTable" class="hidden">
+          <thead><tr><th>الرقم</th><th>المبلغ</th><th>الإصدار</th><th>الاستحقاق</th><th>الحالة</th><th>إجراءات</th></tr></thead>
+          <tbody id="invoiceBody"></tbody>
+        </table></div>
+        <div class="empty hidden" id="invoiceEmpty"></div>
+        <form id="invoiceForm" class="admin-form hidden" style="margin-top:12px">
+          <div class="admin-grid">
+            <div><label for="invAmount">المبلغ (ريال)</label><input id="invAmount" inputmode="decimal"></div>
+            <div><label for="invDue">الاستحقاق</label><input id="invDue" type="date"></div>
+            <div><label for="invNote">ملاحظة</label><input id="invNote"></div>
+          </div>
+          <div class="form-msg hidden" id="invoiceMsg"></div>
+          <div class="toolbar" style="margin-top:10px"><button class="btn" type="submit">إصدار فاتورة</button></div>
+        </form>
+      </div>
+
+      <div class="card" style="margin-top:14px">
         <div class="card-head"><h3>الشركات</h3><span class="hint" id="companiesHint"></span></div>
         <div class="rows" id="companyList"><div class="skeleton"></div></div>
         <form id="companyForm" class="admin-form hidden" style="margin-top:12px">
@@ -1031,7 +1077,10 @@ async function loadAdmin() {
       return;
     }
     adminData = await res.json();
+    const companies = (adminData.companies || []).map(c => ({ value: c.id, label: c.name || c.id }));
+    fillSelect($("billCompany"), companies, $("billCompany").value || me.company, false);
     renderCompanies();
+    loadBilling($("billCompany").value);
     renderUserFormOptions();
     renderUsers();
     renderDevices();
@@ -1099,7 +1148,10 @@ function toggleDeviceList() {
   const box = $("fDevices");
   const chosen = new Set(editingUser ? (editingUser.devices || []) : []);
   box.innerHTML = "";
-  const list = adminData.devices || [];
+  // Only the chosen company's devices: a list that mixes companies makes an admin pick the
+  // wrong vehicle, and the screen would be showing something the assignment rule forbids.
+  const company = $("fCompany").value;
+  const list = (adminData.devices || []).filter(d => !company || d.company === company);
   if (!list.length) {
     box.innerHTML = '<p class="fine">لا توجد أجهزة في هذه الشركة بعد.</p>';
     return;
@@ -1163,6 +1215,12 @@ function renderUsers() {
     actions.appendChild(edit);
     actions.appendChild(pw);
     if (u.id !== me.id) {
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "link-btn";
+      del.textContent = "حذف";
+      del.addEventListener("click", () => deleteUser(u, del));
+      actions.appendChild(del);
       const dis = document.createElement("button");
       dis.type = "button";
       dis.className = "link-btn";
@@ -1304,6 +1362,23 @@ async function resetPassword(u, btn) {
   }
 }
 
+async function deleteUser(u, btn) {
+  if (!confirm("حذف " + u.username + " نهائيًا؟ هذا لا يمكن التراجع عنه. للتعطيل استخدم زر تعطيل.")) return;
+  if (!confirm("تأكيد أخير: حذف الحساب " + u.username + "؟")) return;
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/users/" + encodeURIComponent(u.id), { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast("err", data.error || ("تعذّر الحذف (" + res.status + ")")); return; }
+    toast("ok", "تم حذف الحساب");
+    await loadAdmin();
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
+  } finally {
+    busy(btn, false);
+  }
+}
+
 async function setDisabled(u, disabled, btn) {
   const verb = disabled ? "تعطيل" : "تفعيل";
   if (disabled && !confirm("تعطيل " + u.username + "؟ لن يستطيع الدخول، وبياناته تبقى.")) return;
@@ -1384,6 +1459,177 @@ async function submitCompany(ev) {
   }
 }
 
+
+/* ---------- plans and money ---------- */
+// Money is recorded, never collected: this screen issues a bill and marks it paid when the
+// transfer arrives. There is no gateway behind it and the screen says so.
+let billing = null;
+
+function money(cents, currency) {
+  const v = (cents / 100).toFixed(2).replace(/\.00$/, "");
+  return v + " " + (currency === "SAR" ? "ر.س" : currency);
+}
+
+async function loadBilling(company) {
+  const target = company || $("billCompany").value || me.company;
+  if (!target) {
+    $("billingRows").innerHTML = '<div class="empty">لا توجد شركة بعد.</div>';
+    return;
+  }
+  try {
+    const res = await call("/api/admin/billing?company=" + encodeURIComponent(target));
+    if (!res.ok) {
+      $("billingRows").innerHTML = '<div class="empty">تعذّر تحميل الخطة (' + res.status + ").</div>";
+      return;
+    }
+    billing = await res.json();
+    renderBilling();
+  } catch (e) {
+    $("billingRows").innerHTML = '<div class="empty">لا أصل إلى الخدمة الآن.</div>';
+  }
+}
+
+function renderBilling() {
+  if (!billing) return;
+  const sub = billing.subscription || {};
+  const plans = billing.plans || [];
+  const plan = plans.find(p => p.id === sub.plan_id) || { name: sub.plan_id || "—" };
+  const devices = sub.devices || 0, users = sub.users || 0;
+  const limit = (max, used) => max === 0 ? used + " بلا حد" : used + " من " + max;
+  const statusNames = { trial: "تجربة", active: "نشط", past_due: "متأخر", canceled: "ملغى" };
+  const rows = $("billingRows");
+  rows.innerHTML = "";
+  const add = (k, v, cls) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const a = document.createElement("span"); a.textContent = k;
+    const b = document.createElement("b"); b.textContent = v; if (cls) b.className = cls;
+    row.appendChild(a); row.appendChild(b);
+    rows.appendChild(row);
+  };
+  add("الخطة", plan.name || "—");
+  add("الحالة", statusNames[sub.status] || sub.status || "—");
+  add("الأجهزة", limit(plan.max_devices === undefined ? 0 : plan.max_devices, devices));
+  add("المستخدمون", limit(plan.max_users === undefined ? 0 : plan.max_users, users));
+  add("التجديد", sub.renews_on || "غير محدد");
+  const features = (plan.features || []).map(f => ({ positions: "المواقع", trips: "المشاوير", reports: "التقارير", alerts: "التنبيهات", commands: "الأوامر", api: "واجهة برمجية" }[f] || f));
+  add("ما تشمله", features.length ? features.join(" · ") : "—");
+  $("billingNote").textContent = billing.can_change
+    ? "المبلغ يُسجَّل هنا ولا يُحصَّل: لا توجد بوابة دفع موصولة. الفاتورة تُصدر، وتُسجَّل مدفوعة عند وصول التحويل."
+    : "تغيير الخطة من صلاحية مدير النظام.";
+
+  // Plan form: only the platform owner may change it.
+  show($("planForm"), !!billing.can_change);
+  if (billing.can_change) {
+    fillSelect($("planSelect"), plans.map(p => ({ value: p.id, label: p.name })), sub.plan_id, false);
+    $("planStatus").value = sub.status || "active";
+    $("planRenews").value = sub.renews_on || "";
+    $("planNote").value = sub.note || "";
+  }
+
+  const list = billing.invoices || [];
+  $("invoiceHint").textContent = list.length ? list.length + " فاتورة" : "";
+  show($("invoiceTable"), list.length > 0);
+  show($("invoiceEmpty"), list.length === 0);
+  show($("invoiceForm"), !!billing.can_change);
+  if (!list.length) {
+    $("invoiceEmpty").textContent = "لا توجد فاتورة بعد. أول فاتورة تصدرها ستظهر هنا، ويُسجَّل دفعها عند وصول التحويل.";
+  }
+  const body = $("invoiceBody");
+  body.innerHTML = "";
+  list.forEach(inv => {
+    const tr = document.createElement("tr");
+    [inv.number, money(inv.amount_cents, inv.currency), inv.issued_on || "—", inv.due_on || "—",
+      inv.paid_on ? "مدفوعة " + inv.paid_on : "غير مدفوعة"].forEach(t => {
+      const td = document.createElement("td"); td.textContent = t; tr.appendChild(td);
+    });
+    const actions = document.createElement("td");
+    actions.className = "actions";
+    if (!inv.paid_on && billing.can_change) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "link-btn"; b.textContent = "تسجيل الدفع";
+      b.addEventListener("click", () => markPaid(inv, b));
+      actions.appendChild(b);
+    }
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  });
+}
+
+async function submitPlan(ev) {
+  ev.preventDefault();
+  const btn = ev.submitter;
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/subscriptions", {
+      method: "POST",
+      body: JSON.stringify({
+        company: $("billCompany").value,
+        plan: $("planSelect").value,
+        status: $("planStatus").value,
+        renews_on: $("planRenews").value,
+        note: $("planNote").value
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { msg($("planMsg"), data.error || ("تعذّر الحفظ (" + res.status + ")"), "err"); return; }
+    msg($("planMsg"), "تم حفظ الخطة.", "ok");
+    toast("ok", "تم حفظ الخطة");
+    await loadBilling($("billCompany").value);
+  } catch (e) {
+    msg($("planMsg"), "لا أصل إلى الخدمة الآن.", "err");
+  } finally {
+    busy(btn, false);
+  }
+}
+
+async function submitInvoice(ev) {
+  ev.preventDefault();
+  const btn = ev.submitter;
+  const amount = Math.round(parseFloat($("invAmount").value || "0") * 100);
+  if (!amount || amount <= 0) { msg($("invoiceMsg"), "اكتب مبلغًا أكبر من صفر.", "err"); return; }
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/invoices", {
+      method: "POST",
+      body: JSON.stringify({
+        company: $("billCompany").value,
+        amount_cents: amount,
+        due_on: $("invDue").value,
+        note: $("invNote").value
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { msg($("invoiceMsg"), data.error || ("تعذّر الإصدار (" + res.status + ")"), "err"); return; }
+    msg($("invoiceMsg"), "تم إصدار الفاتورة.", "ok");
+    toast("ok", "تم إصدار الفاتورة");
+    $("invoiceForm").reset();
+    await loadBilling($("billCompany").value);
+  } catch (e) {
+    msg($("invoiceMsg"), "لا أصل إلى الخدمة الآن.", "err");
+  } finally {
+    busy(btn, false);
+  }
+}
+
+async function markPaid(inv, btn) {
+  if (!confirm("تسجيل الفاتورة " + inv.number + " مدفوعة؟")) return;
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/invoices/" + encodeURIComponent(inv.id) + "/paid", {
+      method: "POST", body: JSON.stringify({ method: "تحويل بنكي" })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast("err", data.error || ("تعذّر التسجيل (" + res.status + ")")); return; }
+    toast("ok", "تم تسجيل الدفع");
+    await loadBilling($("billCompany").value);
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
+  } finally {
+    busy(btn, false);
+  }
+}
+
 /* ---------- router ---------- */
 function showView(name) {
   if (!me) { VIEWS.forEach(v => show($("view-" + v), false)); return; }
@@ -1416,10 +1662,14 @@ function route() {
 $("userForm").addEventListener("submit", submitUser);
 $("userCancel").addEventListener("click", cancelEditUser);
 $("fRole").addEventListener("change", toggleDeviceList);
+$("fCompany").addEventListener("change", toggleDeviceList);
 $("devForm").addEventListener("submit", submitDevice);
 $("devCancel").addEventListener("click", () => { show($("devForm"), false); editingDevice = null; });
 $("companyForm").addEventListener("submit", submitCompany);
 $("adminReload").addEventListener("click", loadAdmin);
+$("planForm").addEventListener("submit", submitPlan);
+$("invoiceForm").addEventListener("submit", submitInvoice);
+$("billCompany").addEventListener("change", () => loadBilling($("billCompany").value));
 $("loginBtn").addEventListener("click", async () => {
   const btn = $("loginBtn");
   busy(btn, true);

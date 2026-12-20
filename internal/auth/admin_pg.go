@@ -224,3 +224,16 @@ func isUnique(err error) bool {
 
 var _ Admin = (*PG)(nil)
 var _ = sql.ErrNoRows
+
+// DeleteUser removes a person. Sessions and device assignments go with it: a deleted account
+// that can still sign in, or still owns a vehicle, is the worst of both.
+func (p *PG) DeleteUser(ctx context.Context, userID string) error {
+	res, err := p.db.ExecContext(ctx, `DELETE FROM users WHERE id = $1`, userID)
+	if err != nil {
+		return fmt.Errorf("auth: delete user: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

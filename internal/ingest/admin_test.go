@@ -289,3 +289,55 @@ func TestAdminDataNeverCarriesPasswordMaterial(t *testing.T) {
 		t.Fatalf("the rows are not shaped for the screen: %+v", data.Users)
 	}
 }
+
+// Deleting is for a mistake, and it must not be a way to remove the account doing the deleting.
+func TestDeleteUserRemovesTheAccountAndRefusesSelf(t *testing.T) {
+	s, _ := adminServer(t)
+	h := s.Handler()
+	admin := login(t, h, "admin")
+
+	body := `{"username":"mistake","name":"خطأ","role":"viewer","company":"karim","group":""}`
+	rec := post(t, h, "/api/admin/users", admin, body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+		Password string `json:"password"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+
+	// The account works before the delete...
+	if rec := post(t, h, "/api/login", "", `{"username":"mistake","password":"`+out.Password+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("the new account cannot sign in: %d", rec.Code)
+	}
+	// ...and is gone after it, including its sessions.
+	del := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+out.User.ID, nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	h.ServeHTTP(del, req)
+	if del.Code != http.StatusOK {
+		t.Fatalf("delete: %d %s", del.Code, del.Body.String())
+	}
+	if rec := post(t, h, "/api/login", "", `{"username":"mistake","password":"`+out.Password+`"}`); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a deleted account can still sign in: %d", rec.Code)
+	}
+
+	// The admin cannot delete itself.
+	me := get(t, h, "/api/me", admin)
+	var who struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	_ = json.Unmarshal(me.Body.Bytes(), &who)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+who.User.ID, nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("an admin deleted itself: %d", rec.Code)
+	}
+}
