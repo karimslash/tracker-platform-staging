@@ -341,3 +341,50 @@ func TestDeleteUserRemovesTheAccountAndRefusesSelf(t *testing.T) {
 		t.Fatalf("an admin deleted itself: %d", rec.Code)
 	}
 }
+
+// A disabled account must still be manageable. Refusing the lookup for a disabled person made
+// them impossible to re-enable or delete - the admin screen said "no such user" about a row it
+// was showing a second earlier.
+func TestDisabledUserCanStillBeManaged(t *testing.T) {
+	s, _ := adminServer(t)
+	h := s.Handler()
+	admin := login(t, h, "admin")
+
+	body := `{"username":"managed","name":"مدار","role":"viewer","company":"karim","group":""}`
+	rec := post(t, h, "/api/admin/users", admin, body)
+	var out struct {
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+		Password string `json:"password"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+
+	// Sign in, then disable: the live session must stop working immediately.
+	loginRec := post(t, h, "/api/login", "", `{"username":"managed","password":"`+out.Password+`"}`)
+	var sess struct {
+		Token string `json:"token"`
+	}
+	_ = json.Unmarshal(loginRec.Body.Bytes(), &sess)
+	if sess.Token == "" {
+		t.Fatalf("no session: %s", loginRec.Body.String())
+	}
+	if rec := post(t, h, "/api/admin/users/"+out.User.ID+"/disabled", admin, `{"disabled":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("disable: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := get(t, h, "/api/my/devices", sess.Token); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("a disabled account's session still works: %d", rec.Code)
+	}
+
+	// Re-enabling a disabled account must work, and so must deleting it.
+	if rec := post(t, h, "/api/admin/users/"+out.User.ID+"/disabled", admin, `{"disabled":false}`); rec.Code != http.StatusOK {
+		t.Fatalf("re-enable: %d %s", rec.Code, rec.Body.String())
+	}
+	del := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/api/admin/users/"+out.User.ID, nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	h.ServeHTTP(del, req)
+	if del.Code != http.StatusOK {
+		t.Fatalf("delete a re-enabled account: %d %s", del.Code, del.Body.String())
+	}
+}

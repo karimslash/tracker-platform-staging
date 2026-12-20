@@ -259,7 +259,7 @@ func (m *Memory) UserByID(id string) (*User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.byID[id]
-	if !ok || u.Disabled {
+	if !ok {
 		return nil, ErrInvalidCredentials
 	}
 	return u, nil
@@ -291,7 +291,14 @@ func (m *Memory) SessionUser(token string) (*User, error) {
 	if !ok {
 		return nil, ErrSessionExpired
 	}
-	return m.UserByID(s.UserID)
+	u, err := m.UserByID(s.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if u.Disabled {
+		return nil, ErrInvalidCredentials
+	}
+	return u, nil
 }
 
 func (m *Memory) DeleteSession(token string) error {

@@ -45,7 +45,7 @@ func HashToken(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (p *PG) load(ctx context.Context, where string, arg any) (*User, error) {
+func (p *PG) load(ctx context.Context, where string, arg any, allowDisabled bool) (*User, error) {
 	var u User
 	var role string
 	var disabled bool
@@ -59,12 +59,13 @@ func (p *PG) load(ctx context.Context, where string, arg any) (*User, error) {
 	if err != nil {
 		return nil, fmt.Errorf("auth: load user: %w", err)
 	}
-	if disabled {
+	if disabled && !allowDisabled {
 		// The same refusal as a wrong password: whether an account exists is not something
 		// an unauthenticated caller gets to learn.
 		return nil, ErrInvalidCredentials
 	}
 	u.Role = Role(role)
+	u.Disabled = disabled
 	devices, err := p.devices(ctx, u.ID)
 	if err != nil {
 		return nil, err
@@ -96,14 +97,17 @@ func (p *PG) devices(ctx context.Context, userID string) ([]string, error) {
 func (p *PG) UserByUsername(username string) (*User, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return p.load(ctx, `lower(username) = lower($1)`, strings.TrimSpace(username))
+	return p.load(ctx, `lower(username) = lower($1)`, strings.TrimSpace(username), false)
 }
 
 // UserByID finds a person by their stable id.
 func (p *PG) UserByID(id string) (*User, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return p.load(ctx, `id = $1`, id)
+	// By id the caller is already trusted (a session, or an admin screen that has to show and
+	// change a disabled account). Refusing here would make a disabled person impossible to
+	// re-enable or delete.
+	return p.load(ctx, `id = $1`, id, true)
 }
 
 // CreateSession mints a token, stores only its hash, and returns the token to the caller.
@@ -150,7 +154,16 @@ func (p *PG) SessionUser(token string) (*User, error) {
 		_ = p.DeleteSession(token)
 		return nil, ErrSessionExpired
 	}
-	return p.UserByID(userID)
+	u, err := p.UserByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if u.Disabled {
+		// A session that outlived the account's disabling must stop working now, not at the
+		// next login.
+		return nil, ErrInvalidCredentials
+	}
+	return u, nil
 }
 
 // DeleteSession signs one browser out.

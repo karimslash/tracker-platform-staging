@@ -55,6 +55,9 @@ func (s *Server) billingData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invoices, err := b.ListInvoices(r.Context(), company)
+	if invoices == nil {
+		invoices = []auth.Invoice{}
+	}
 	if err != nil {
 		s.Log.Error("invoices", "err", err)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "تعذّر قراءة الفواتير"})
