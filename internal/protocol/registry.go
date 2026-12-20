@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"sync"
 )
 
@@ -84,6 +85,10 @@ func (r *Registry) All() []Device {
 		seen[key] = true
 		out = append(out, d)
 	}
+	// A map has no order, so without this the fleet is listed in a different order on every
+	// request. A list that reshuffles when you reload it reads as a defect, and it makes a
+	// screenshot impossible to compare with the next one.
+	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
 	return out
 }
 

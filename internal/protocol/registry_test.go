@@ -42,3 +42,27 @@ func TestRegistryLookupByIDAndIMEI(t *testing.T) {
 		t.Fatal("an unregistered id resolved")
 	}
 }
+
+// The device list must not depend on the order the registry happened to be filled, because a
+// map does not keep one: without a sort the fleet reshuffles on every request.
+func TestAllIsStable(t *testing.T) {
+	a, b := NewRegistry(), NewRegistry()
+	a.Add(Device{IMEI: "3", Plate: "c"})
+	a.Add(Device{IMEI: "1", Plate: "a"})
+	a.Add(Device{IMEI: "2", Plate: "b"})
+	b.Add(Device{IMEI: "2", Plate: "b"})
+	b.Add(Device{IMEI: "3", Plate: "c"})
+	b.Add(Device{IMEI: "1", Plate: "a"})
+	la, lb := a.All(), b.All()
+	if len(la) != 3 || len(lb) != 3 {
+		t.Fatalf("got %d and %d devices", len(la), len(lb))
+	}
+	for i := range la {
+		if la[i].IMEI != lb[i].IMEI {
+			t.Fatalf("order differs at %d: %s vs %s", i, la[i].IMEI, lb[i].IMEI)
+		}
+	}
+	if la[0].IMEI != "1" || la[2].IMEI != "3" {
+		t.Fatalf("not sorted by key: %s %s %s", la[0].IMEI, la[1].IMEI, la[2].IMEI)
+	}
+}
