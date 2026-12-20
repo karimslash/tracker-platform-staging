@@ -95,7 +95,10 @@ const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
 // The query string is still accepted for older links, and sessionStorage keeps a reload
 // working once the address bar has been cleaned.
 const token = hash.get("token") || params.get("token") || sessionStorage.getItem("tracker_token") || "";
-const device = hash.get("device") || params.get("device") || "karim-phone";
+// No default device: the page used to fall back to one real phone, which meant a bare /map
+// showed a named vehicle to whoever could open the page, including a guest account that must
+// never see a real one. A page opened without a device now says so and waits.
+const device = hash.get("device") || params.get("device") || "";
 // Inside the panel this page is a view, not a destination: no link back to the app, and no
 // token needed because the session cookie travels with the iframe.
 const EMBEDDED = !!params.get("embed");
@@ -424,6 +427,7 @@ async function refreshTrips() {
 async function tick() {
   // Two ways in: the token for a link handed to someone, or the session cookie when this page
   // is the map view inside the app. Only a page with neither has nothing to read with.
+  if (!device) { setState("افتح الخريطة من اللوحة واختر جهازًا. هذه الصفحة تعرض جهازًا واحدًا في المرة.", "warn"); return; }
   if (!token && !EMBEDDED) { setState("الرابط لا يحتوي على رمز القراءة. اطلب رابطًا جديدًا.", "err"); return; }
   try {
     const res = await apiFetch("/api/positions/latest?limit=200");

@@ -208,3 +208,19 @@ func TestBearerTokenWorksForReads(t *testing.T) {
 		t.Fatalf("wrong bearer = %d, want 401", rec.Code)
 	}
 }
+
+// The map page must not name a real device of its own accord. It used to fall back to one
+// specific phone, which put that vehicle's name in front of anyone who could open the page,
+// including the guest account that is scoped away from every real device.
+func TestMapPageDoesNotDefaultToARealDevice(t *testing.T) {
+	s, _ := newTestServer(t)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/map?token=secret-token", nil))
+	body := rec.Body.String()
+	if strings.Contains(body, "karim-phone") {
+		t.Fatal("the map page names a real device when opened without one")
+	}
+	if !strings.Contains(body, "افتح الخريطة من اللوحة") {
+		t.Fatal("the map page has no empty state for a link that carries no device")
+	}
+}
