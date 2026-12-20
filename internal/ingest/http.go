@@ -49,6 +49,9 @@ type Server struct {
 	Tiles *http.Client
 	// Auth holds people and sessions. Nil means the embedded staging accounts.
 	Auth auth.Store
+	// Devices is the writable device registry, for the administration screen. Nil means this
+	// process has no database and the screen says so instead of pretending to save.
+	Devices DeviceAdmin
 	// CORSOrigins are the browser origins allowed to read this API. The map page is
 	// published as a static site on another host, so it has to be named here; the token is
 	// still required for every read, so an origin alone is not a way in.
@@ -148,6 +151,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.me)
+	mux.HandleFunc("GET /api/admin/data", s.adminData)
+	mux.HandleFunc("POST /api/admin/companies", s.adminCreateCompany)
+	mux.HandleFunc("POST /api/admin/users", s.adminCreateUser)
+	mux.HandleFunc("POST /api/admin/users/{id}", s.adminUpdateUser)
+	mux.HandleFunc("POST /api/admin/users/{id}/password", s.adminResetPassword)
+	mux.HandleFunc("POST /api/admin/users/{id}/disabled", s.adminSetDisabled)
+	mux.HandleFunc("POST /api/admin/devices/{imei}", s.adminUpdateDevice)
 	mux.HandleFunc("GET /api/my/devices", s.myDevices)
 	// One app, one entry: /app is the address the person is given, and /panel keeps working
 	// because links already sent must not die.

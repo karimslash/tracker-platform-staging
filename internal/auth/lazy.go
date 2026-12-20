@@ -84,3 +84,14 @@ func (l *Lazy) DeleteSession(token string) error {
 	}
 	return s.DeleteSession(token)
 }
+
+// Admin exposes the administration surface when the attached store has one. It returns false
+// rather than a nil interface so a caller cannot call a method on nothing.
+func (l *Lazy) Admin() (Admin, bool) {
+	s, err := l.get()
+	if err != nil {
+		return nil, false
+	}
+	a, ok := s.(Admin)
+	return a, ok
+}

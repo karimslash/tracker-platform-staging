@@ -273,6 +273,19 @@
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation:none !important;transition:none !important}
   }
+  /* administration */
+  .admin-form { padding: 2px 2px 0; }
+  .admin-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; }
+  .admin-grid label { display:block; font-size:12.5px; color:var(--muted); margin-bottom:6px; }
+  .admin-grid input, .admin-grid select { width:100%; box-sizing:border-box; }
+  .field-label { display:block; font-size:12.5px; color:var(--muted); margin:12px 0 6px; }
+  .checklist { display:flex; flex-wrap:wrap; gap:8px; }
+  .check { display:inline-flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; cursor:pointer; font-size:13px; }
+  .check input { width:18px; height:18px; }
+  .link-btn { background:none; border:0; color:var(--accent); font:inherit; font-size:12.5px; cursor:pointer; padding:6px 4px; text-decoration:underline; }
+  .link-btn:disabled { color:var(--muted); cursor:default; }
+  .actions { white-space:nowrap; }
+  .muted { color:var(--muted); }
 </style>
 </head>
 <body>
@@ -363,6 +376,7 @@
         <a href="#/map" data-view="map">الخريطة</a>
         <a href="#/reports" data-view="reports">التقارير</a>
         <a href="#/alerts" data-view="alerts">التنبيهات</a>
+        <a href="#/admin" data-view="admin" id="navAdmin" class="hidden">الإدارة</a>
       </nav>
     </div>
   </header>
@@ -479,13 +493,103 @@
 
     <!-- admin -->
     <section id="view-admin" class="view hidden">
-      <div class="page-head"><div><h2>الإدارة</h2><p>لم تُبنَ بعد</p></div></div>
-      <div class="card"><div class="empty" id="adminNote"></div></div>
+      <div class="page-head">
+        <div><h2>الإدارة</h2><p id="adminSub">الشركات والمستخدمون والأجهزة</p></div>
+        <button class="btn ghost" id="adminReload" type="button">تحديث</button>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3 id="formTitle">مستخدم جديد</h3><span class="hint" id="formMode">إنشاء</span></div>
+        <form id="userForm" class="admin-form" novalidate>
+          <div class="admin-grid">
+            <div>
+              <label for="fUsername">اسم المستخدم</label>
+              <input id="fUsername" autocomplete="off" required>
+              <p class="fine">حروف لاتينية صغيرة وأرقام. هو ما يكتبه للدخول.</p>
+            </div>
+            <div>
+              <label for="fName">الاسم الظاهر</label>
+              <input id="fName" autocomplete="off" required>
+            </div>
+            <div>
+              <label for="fRole">الدور</label>
+              <select id="fRole"></select>
+            </div>
+            <div>
+              <label for="fCompany">الشركة</label>
+              <select id="fCompany"></select>
+            </div>
+            <div>
+              <label for="fGroup">المجموعة (اختياري)</label>
+              <input id="fGroup" autocomplete="off">
+              <p class="fine">المشرف والمنسّق يرون أجهزة مجموعتهم فقط.</p>
+            </div>
+            <div id="passwordWrap">
+              <label for="fPassword">كلمة المرور</label>
+              <input id="fPassword" autocomplete="new-password">
+              <p class="fine">اتركها فارغة ليولّدها النظام ويعرضها لك مرة واحدة.</p>
+            </div>
+          </div>
+          <div id="devicesWrap" class="hidden">
+            <span class="field-label">الأجهزة المسندة (للعميل والمشاهد)</span>
+            <div id="fDevices" class="checklist"></div>
+          </div>
+          <div class="form-msg hidden" id="userMsg"></div>
+          <div class="toolbar" style="margin-top:10px">
+            <button class="btn" type="submit" id="userSubmit">إنشاء المستخدم</button>
+            <button class="btn ghost hidden" type="button" id="userCancel">إلغاء التعديل</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><h3>المستخدمون</h3><span class="hint" id="usersHint"></span></div>
+        <div class="scroll"><table id="usersTable" class="hidden">
+          <thead><tr><th>المستخدم</th><th>الدور</th><th>الشركة</th><th>المجموعة</th><th>الأجهزة</th><th>الحالة</th><th>إجراءات</th></tr></thead>
+          <tbody id="usersBody"></tbody>
+        </table></div>
+        <div class="empty hidden" id="usersEmpty"></div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><h3>الأجهزة</h3><span class="hint" id="devicesHint"></span></div>
+        <div class="scroll"><table id="devTable" class="hidden">
+          <thead><tr><th>الجهاز</th><th>اللوحة</th><th>الشركة</th><th>المجموعة</th><th>النوع</th><th>إجراءات</th></tr></thead>
+          <tbody id="devBody"></tbody>
+        </table></div>
+        <div class="empty hidden" id="devEmpty"></div>
+        <form id="devForm" class="admin-form hidden" style="margin-top:12px">
+          <div class="admin-grid">
+            <div><label for="dPlate">اللوحة</label><input id="dPlate"></div>
+            <div><label for="dModel">الطراز</label><input id="dModel"></div>
+            <div><label for="dCompany">الشركة</label><select id="dCompany"></select></div>
+            <div><label for="dGroup">المجموعة</label><input id="dGroup"></div>
+          </div>
+          <div class="form-msg hidden" id="devMsg"></div>
+          <div class="toolbar" style="margin-top:10px">
+            <button class="btn" type="submit">حفظ الجهاز</button>
+            <button class="btn ghost" type="button" id="devCancel">إلغاء</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="card-head"><h3>الشركات</h3><span class="hint" id="companiesHint"></span></div>
+        <div class="rows" id="companyList"><div class="skeleton"></div></div>
+        <form id="companyForm" class="admin-form hidden" style="margin-top:12px">
+          <div class="admin-grid">
+            <div><label for="cId">معرّف الشركة</label><input id="cId" required><p class="fine">حروف لاتينية صغيرة وأرقام وشرطة، ولا يتغير بعد الإنشاء.</p></div>
+            <div><label for="cName">اسم الشركة</label><input id="cName" required></div>
+          </div>
+          <div class="form-msg hidden" id="companyMsg"></div>
+          <div class="toolbar" style="margin-top:10px"><button class="btn" type="submit">إنشاء شركة</button></div>
+        </form>
+      </div>
     </section>
   </main>
 </div>
 
-<div class="toasts" id="toasts"></div>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 
 <script>
 const API = "https://tracker-api-2dee.onrender.com";
@@ -608,16 +712,14 @@ function renderAuth() {
   const displayName = me.name || me.username;
   $("whoName").textContent = displayName;
   $("whoRole").textContent = (roleLabel === displayName ? "" : roleLabel);
-  const admin = (me.capabilities || []).some(c => c === "users.manage" || c === "devices.manage" || c === "tenants.manage");
-  if (admin) {
-    const parts = [];
-    if ((me.capabilities || []).includes("users.manage")) parts.push("إدارة المستخدمين");
-    if ((me.capabilities || []).includes("devices.manage")) parts.push("إدارة الأجهزة");
-    if ((me.capabilities || []).includes("tenants.manage")) parts.push("إدارة الشركات");
-    $("adminNote").textContent = "صلاحياتك الإدارية: " + parts.join(" · ") + ". شاشات الإدارة نفسها لم تُبنَ بعد، وهذا ما ستراه هنا حين تُبنى.";
-  } else {
-    $("adminNote").textContent = "لا تملك صلاحية إدارية.";
-  }
+  const canUsers = (me.capabilities || []).includes("users.manage");
+  const canDevices = (me.capabilities || []).includes("devices.manage");
+  const canTenants = (me.capabilities || []).includes("tenants.manage");
+  // The screen is hidden rather than shown empty: a nav item that leads to a refusal is a
+  // promise the product does not keep.
+  show($("navAdmin"), canUsers || canDevices || canTenants);
+  show($("companyForm"), canTenants);
+  if (canUsers || canDevices) loadAdmin();
 }
 
 /* ---------- formatting ---------- */
@@ -910,6 +1012,378 @@ async function loadTrips() {
 /* ---------- map ---------- */
 function mapSrc(dev) { return "/map?embed=1&device=" + encodeURIComponent(dev); }
 
+
+/* ---------- administration ---------- */
+// One read draws the whole screen. Every action after that re-reads it, so what the screen
+// shows is what the database holds rather than what this page hoped happened.
+let adminData = { companies: [], users: [], devices: [] };
+let editingUser = null, editingDevice = null;
+
+async function loadAdmin() {
+  if (!me) return;
+  const canUsers = (me.capabilities || []).includes("users.manage");
+  if (!canUsers) return;
+  try {
+    const res = await call("/api/admin/data");
+    if (!res.ok) {
+      $("usersHint").textContent = "تعذّر تحميل البيانات (" + res.status + ")";
+      msg($("userMsg"), "تعذّر تحميل بيانات الإدارة (" + res.status + "). أعد المحاولة.", "err");
+      return;
+    }
+    adminData = await res.json();
+    renderCompanies();
+    renderUserFormOptions();
+    renderUsers();
+    renderDevices();
+  } catch (e) {
+    $("usersHint").textContent = "لا أصل إلى الخدمة الآن";
+  }
+}
+
+function renderCompanies() {
+  const box = $("companyList");
+  const list = adminData.companies || [];
+  $("companiesHint").textContent = list.length ? list.length + " شركة" : "";
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">لا توجد شركة بعد. أنشئ شركة أولًا، ثم أنشئ لها مستخدمًا.</div>';
+    return;
+  }
+  box.innerHTML = "";
+  list.forEach(c => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const name = document.createElement("b");
+    name.textContent = c.name || c.id;
+    const meta = document.createElement("span");
+    meta.className = "hint";
+    meta.textContent = c.id + " · " + (c.users || 0) + " مستخدم";
+    row.appendChild(name);
+    row.appendChild(meta);
+    box.appendChild(row);
+  });
+}
+
+function fillSelect(el, items, value, allowEmpty) {
+  el.innerHTML = "";
+  if (allowEmpty) {
+    const o = document.createElement("option");
+    o.value = "";
+    o.textContent = "— بلا —";
+    el.appendChild(o);
+  }
+  items.forEach(it => {
+    const o = document.createElement("option");
+    o.value = it.value;
+    o.textContent = it.label;
+    if (it.value === value) o.selected = true;
+    el.appendChild(o);
+  });
+}
+
+function renderUserFormOptions() {
+  const roles = Object.keys(ROLE_NAMES)
+    .filter(r => me.role === "admin" || r !== "admin")
+    .map(r => ({ value: r, label: ROLE_NAMES[r] }));
+  fillSelect($("fRole"), roles, $("fRole").value || "viewer", false);
+  const companies = (adminData.companies || []).map(c => ({ value: c.id, label: c.name || c.id }));
+  fillSelect($("fCompany"), companies, $("fCompany").value || me.company, false);
+  fillSelect($("dCompany"), companies, $("dCompany").value || me.company, false);
+  toggleDeviceList();
+}
+
+function toggleDeviceList() {
+  const role = $("fRole").value;
+  const needs = role === "client" || role === "viewer";
+  show($("devicesWrap"), needs);
+  if (!needs) return;
+  const box = $("fDevices");
+  const chosen = new Set(editingUser ? (editingUser.devices || []) : []);
+  box.innerHTML = "";
+  const list = adminData.devices || [];
+  if (!list.length) {
+    box.innerHTML = '<p class="fine">لا توجد أجهزة في هذه الشركة بعد.</p>';
+    return;
+  }
+  list.forEach(d => {
+    const id = "dev-" + d.imei;
+    const label = document.createElement("label");
+    label.className = "check";
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.value = d.id || d.imei;
+    cb.id = id;
+    cb.checked = chosen.has(d.id || d.imei);
+    const span = document.createElement("span");
+    span.textContent = (d.plate || d.imei) + (d.demo ? " · تجريبي" : "");
+    label.appendChild(cb);
+    label.appendChild(span);
+    box.appendChild(label);
+  });
+}
+
+function renderUsers() {
+  const body = $("usersBody");
+  const list = adminData.users || [];
+  $("usersHint").textContent = list.length ? list.length + " مستخدم" : "";
+  show($("usersTable"), list.length > 0);
+  show($("usersEmpty"), list.length === 0);
+  if (!list.length) {
+    $("usersEmpty").textContent = "لا يوجد مستخدم في نطاقك بعد.";
+    return;
+  }
+  body.innerHTML = "";
+  list.forEach(u => {
+    const tr = document.createElement("tr");
+    const cells = [
+      u.username,
+      ROLE_NAMES[u.role] || u.role,
+      u.company || "—",
+      u.group || "—",
+      (u.devices || []).length ? String((u.devices || []).length) : "—",
+      u.disabled ? "معطّل" : "نشط"
+    ];
+    cells.forEach((text, i) => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      if (i === 5 && u.disabled) td.className = "muted";
+      tr.appendChild(td);
+    });
+    const actions = document.createElement("td");
+    actions.className = "actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "link-btn";
+    edit.textContent = "تعديل";
+    edit.addEventListener("click", () => startEditUser(u));
+    const pw = document.createElement("button");
+    pw.type = "button";
+    pw.className = "link-btn";
+    pw.textContent = "كلمة مرور جديدة";
+    pw.addEventListener("click", () => resetPassword(u, pw));
+    actions.appendChild(edit);
+    actions.appendChild(pw);
+    if (u.id !== me.id) {
+      const dis = document.createElement("button");
+      dis.type = "button";
+      dis.className = "link-btn";
+      dis.textContent = u.disabled ? "تفعيل" : "تعطيل";
+      dis.addEventListener("click", () => setDisabled(u, !u.disabled, dis));
+      actions.appendChild(dis);
+    }
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  });
+}
+
+function renderDevices() {
+  const body = $("devBody");
+  const list = adminData.devices || [];
+  $("devicesHint").textContent = list.length ? list.length + " جهاز" : "";
+  show($("devTable"), list.length > 0);
+  show($("devEmpty"), list.length === 0);
+  if (!list.length) {
+    $("devEmpty").textContent = "لا توجد أجهزة في نطاقك بعد.";
+    return;
+  }
+  body.innerHTML = "";
+  list.forEach(d => {
+    const tr = document.createElement("tr");
+    const name = document.createElement("td");
+    name.textContent = d.id || d.imei;
+    if (d.demo) {
+      const chip = document.createElement("span");
+      chip.className = "badge demo";
+      chip.textContent = "تجريبي";
+      name.appendChild(chip);
+    }
+    tr.appendChild(name);
+    [d.plate || "—", d.company || "—", d.group || "—", d.model || "—"].forEach(t => {
+      const td = document.createElement("td");
+      td.textContent = t;
+      tr.appendChild(td);
+    });
+    const actions = document.createElement("td");
+    actions.className = "actions";
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "link-btn";
+    edit.textContent = "تعديل";
+    edit.addEventListener("click", () => startEditDevice(d));
+    actions.appendChild(edit);
+    tr.appendChild(actions);
+    body.appendChild(tr);
+  });
+}
+
+function startEditUser(u) {
+  editingUser = u;
+  $("formTitle").textContent = "تعديل " + u.username;
+  $("formMode").textContent = "تعديل";
+  $("userSubmit").textContent = "حفظ التعديل";
+  show($("userCancel"), true);
+  show($("passwordWrap"), false);
+  $("fUsername").value = u.username;
+  $("fUsername").disabled = true;
+  $("fName").value = u.name || "";
+  $("fRole").value = u.role;
+  $("fCompany").value = u.company || "";
+  $("fGroup").value = u.group || "";
+  renderUserFormOptions();
+  toggleDeviceList();
+  msg($("userMsg"), "");
+  $("userForm").scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function cancelEditUser() {
+  editingUser = null;
+  $("formTitle").textContent = "مستخدم جديد";
+  $("formMode").textContent = "إنشاء";
+  $("userSubmit").textContent = "إنشاء المستخدم";
+  show($("userCancel"), false);
+  show($("passwordWrap"), true);
+  $("fUsername").disabled = false;
+  $("userForm").reset();
+  msg($("userMsg"), "");
+}
+
+async function submitUser(ev) {
+  ev.preventDefault();
+  const btn = $("userSubmit");
+  busy(btn, true);
+  const devices = [...$("fDevices").querySelectorAll("input:checked")].map(c => c.value);
+  const payload = {
+    username: $("fUsername").value.trim(),
+    name: $("fName").value.trim(),
+    role: $("fRole").value,
+    company: $("fCompany").value,
+    group: $("fGroup").value.trim(),
+    devices: devices
+  };
+  try {
+    let res;
+    if (editingUser) {
+      res = await call("/api/admin/users/" + encodeURIComponent(editingUser.id), { method: "POST", body: JSON.stringify(payload) });
+    } else {
+      payload.password = $("fPassword").value;
+      res = await call("/api/admin/users", { method: "POST", body: JSON.stringify(payload) });
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      msg($("userMsg"), data.error || ("تعذّر الحفظ (" + res.status + ")"), "err");
+      return;
+    }
+    if (data.generated && data.password) {
+      msg($("userMsg"), "تم إنشاء " + payload.username + ". كلمة المرور: " + data.password + " — انسخها الآن، لن تُعرض مرة أخرى.", "ok");
+      toast("ok", "تم إنشاء المستخدم");
+    } else {
+      msg($("userMsg"), editingUser ? "تم حفظ التعديل." : "تم إنشاء المستخدم.", "ok");
+      toast("ok", editingUser ? "تم حفظ التعديل" : "تم إنشاء المستخدم");
+      cancelEditUser();
+    }
+    await loadAdmin();
+  } catch (e) {
+    msg($("userMsg"), "لا أصل إلى الخدمة الآن. أعد المحاولة.", "err");
+  } finally {
+    busy(btn, false);
+  }
+}
+
+async function resetPassword(u, btn) {
+  if (!confirm("توليد كلمة مرور جديدة لـ " + u.username + "؟ الكلمة القديمة ستتوقف فورًا.")) return;
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/users/" + encodeURIComponent(u.id) + "/password", { method: "POST", body: "{}" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast("err", data.error || ("تعذّر التصفير (" + res.status + ")")); return; }
+    msg($("userMsg"), "كلمة المرور الجديدة لـ " + u.username + ": " + data.password + " — انسخها الآن.", "ok");
+    toast("ok", "تم توليد كلمة مرور جديدة");
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
+  } finally {
+    busy(btn, false);
+  }
+}
+
+async function setDisabled(u, disabled, btn) {
+  const verb = disabled ? "تعطيل" : "تفعيل";
+  if (disabled && !confirm("تعطيل " + u.username + "؟ لن يستطيع الدخول، وبياناته تبقى.")) return;
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/users/" + encodeURIComponent(u.id) + "/disabled", {
+      method: "POST", body: JSON.stringify({ disabled: disabled })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast("err", data.error || ("تعذّر " + verb + " (" + res.status + ")")); return; }
+    toast("ok", "تم " + verb + " الحساب");
+    await loadAdmin();
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
+  } finally {
+    busy(btn, false);
+  }
+}
+
+function startEditDevice(d) {
+  editingDevice = d;
+  show($("devForm"), true);
+  $("dPlate").value = d.plate || "";
+  $("dModel").value = d.model || "";
+  $("dGroup").value = d.group || "";
+  fillSelect($("dCompany"), (adminData.companies || []).map(c => ({ value: c.id, label: c.name || c.id })), d.company || "", false);
+  msg($("devMsg"), "");
+  $("devForm").scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+async function submitDevice(ev) {
+  ev.preventDefault();
+  if (!editingDevice) return;
+  const btn = ev.submitter || $("devForm").querySelector("button[type=submit]");
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/devices/" + encodeURIComponent(editingDevice.imei), {
+      method: "POST",
+      body: JSON.stringify({
+        plate: $("dPlate").value.trim(),
+        model: $("dModel").value.trim(),
+        company: $("dCompany").value,
+        group: $("dGroup").value.trim()
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { msg($("devMsg"), data.error || ("تعذّر الحفظ (" + res.status + ")"), "err"); return; }
+    toast("ok", "تم حفظ الجهاز");
+    show($("devForm"), false);
+    editingDevice = null;
+    await loadAdmin();
+  } catch (e) {
+    msg($("devMsg"), "لا أصل إلى الخدمة الآن. أعد المحاولة.", "err");
+  } finally {
+    busy(btn, false);
+  }
+}
+
+async function submitCompany(ev) {
+  ev.preventDefault();
+  const btn = ev.submitter;
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/companies", {
+      method: "POST",
+      body: JSON.stringify({ id: $("cId").value.trim(), name: $("cName").value.trim() })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { msg($("companyMsg"), data.error || ("تعذّر الإنشاء (" + res.status + ")"), "err"); return; }
+    msg($("companyMsg"), "تم إنشاء الشركة " + data.id + ".", "ok");
+    toast("ok", "تم إنشاء الشركة");
+    $("companyForm").reset();
+    await loadAdmin();
+  } catch (e) {
+    msg($("companyMsg"), "لا أصل إلى الخدمة الآن. أعد المحاولة.", "err");
+  } finally {
+    busy(btn, false);
+  }
+}
+
 /* ---------- router ---------- */
 function showView(name) {
   if (!me) { VIEWS.forEach(v => show($("view-" + v), false)); return; }
@@ -927,6 +1401,7 @@ function showView(name) {
     if (dev) $("mapFrame").src = mapSrc(dev);
   }
   if (known === "dashboard") { loadHealth(); renderDashboard(); }
+  if (known === "admin") loadAdmin();
 }
 function route() {
   const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "");
@@ -938,6 +1413,13 @@ function route() {
 }
 
 /* ---------- events ---------- */
+$("userForm").addEventListener("submit", submitUser);
+$("userCancel").addEventListener("click", cancelEditUser);
+$("fRole").addEventListener("change", toggleDeviceList);
+$("devForm").addEventListener("submit", submitDevice);
+$("devCancel").addEventListener("click", () => { show($("devForm"), false); editingDevice = null; });
+$("companyForm").addEventListener("submit", submitCompany);
+$("adminReload").addEventListener("click", loadAdmin);
 $("loginBtn").addEventListener("click", async () => {
   const btn = $("loginBtn");
   busy(btn, true);

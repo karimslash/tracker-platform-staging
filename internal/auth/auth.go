@@ -82,6 +82,9 @@ type User struct {
 	Salt       string
 	Hash       string
 	Iterations int
+	// Disabled is a person who may no longer sign in but whose history stays. It is not the
+	// same as deleting them: a disabled driver still owns the trips they drove.
+	Disabled bool
 }
 
 // Can reports whether the user holds a capability.
@@ -204,19 +207,24 @@ type Store interface {
 // Memory is an in-memory Store. Sessions do not survive a restart, which is honest for a
 // staging service: a restart logs everyone out.
 type Memory struct {
-	mu       sync.Mutex
-	users    map[string]*User // by lower-case username
-	byID     map[string]*User
-	sessions map[string]Session
-	now      func() time.Time
+	mu        sync.Mutex
+	users     map[string]*User // by lower-case username
+	byID      map[string]*User
+	sessions  map[string]Session
+	companies map[string]string
+	now       func() time.Time
 }
 
 // NewMemory builds a store from a list of users.
 func NewMemory(users []*User) *Memory {
-	m := &Memory{users: map[string]*User{}, byID: map[string]*User{}, sessions: map[string]Session{}}
+	m := &Memory{users: map[string]*User{}, byID: map[string]*User{},
+		sessions: map[string]Session{}, companies: map[string]string{}}
 	for _, u := range users {
 		m.users[strings.ToLower(u.Username)] = u
 		m.byID[u.ID] = u
+		if u.Company != "" {
+			m.companies[u.Company] = u.Company
+		}
 	}
 	return m
 }
@@ -235,7 +243,7 @@ func (m *Memory) UserByUsername(username string) (*User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.users[strings.ToLower(strings.TrimSpace(username))]
-	if !ok {
+	if !ok || u.Disabled {
 		return nil, ErrInvalidCredentials
 	}
 	return u, nil
@@ -245,7 +253,7 @@ func (m *Memory) UserByID(id string) (*User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	u, ok := m.byID[id]
-	if !ok {
+	if !ok || u.Disabled {
 		return nil, ErrInvalidCredentials
 	}
 	return u, nil

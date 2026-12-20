@@ -474,3 +474,18 @@ func TestLoginSaysServiceWakingWhileTheAccountStoreIsEmpty(t *testing.T) {
 		t.Fatalf("the message does not say the service is waking: %s", rec.Body.String())
 	}
 }
+
+// The administration screen used to be a card that said it was not built. A placeholder that
+// outlives the feature is worse than no screen: it teaches people not to trust the panel.
+func TestPanelHasARealAdminScreen(t *testing.T) {
+	page := string(panelHTML)
+	for _, want := range []string{`id="view-admin"`, `id="userForm"`, `id="usersTable"`,
+		`id="devTable"`, `id="companyForm"`, `id="fRole"`, `id="fCompany"`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the admin screen is missing %s", want)
+		}
+	}
+	if strings.Contains(page, "شاشات الإدارة نفسها لم تُبنَ بعد") {
+		t.Fatal("the old placeholder text is still in the page")
+	}
+}

@@ -83,6 +83,7 @@ func main() {
 	// People and sessions live in the database once it answers. Until then the handle says
 	// "not ready" instead of pretending a password is wrong.
 	accounts := auth.NewLazy()
+	devices := store.NewLazyRegistry()
 
 	go func() {
 		backoff := 2 * time.Second
@@ -104,6 +105,7 @@ func main() {
 						}
 					}
 					accounts.Set(auth.OpenPostgresStore(db))
+					devices.Set(store.NewDeviceRegistry(db))
 					// The registry file is imported once, then the database is the record.
 					if fileDevices := reg.All(); len(fileDevices) > 0 {
 						if n, derr := store.SeedDevicesInto(ctx, db, fileDevices); derr != nil {
@@ -150,7 +152,7 @@ func main() {
 	}
 
 	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
-	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts,
+	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts, Devices: devices,
 		MaxAge:   time.Duration(maxAgeDays) * 24 * time.Hour,
 		Ready:    func() bool { ok, _ := lazy.Ready(); return ok },
 		GapAfter: trip.DefaultGapAfter}

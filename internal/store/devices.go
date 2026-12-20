@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync"
 
 	"github.com/karim/tracker/internal/protocol"
 )
@@ -89,3 +90,95 @@ func SeedDevicesInto(ctx context.Context, db *sql.DB, devices []protocol.Device)
 	}
 	return written, nil
 }
+
+// UpdateDevice writes the fields the admin screen may change. The IMEI is the key and is not
+// editable: it is the hardware identity a tracker reports under, and changing it would orphan
+// every position already stored for that vehicle.
+func (s *pgStore) UpdateDevice(ctx context.Context, d protocol.Device) error {
+	var company any
+	if d.Company != "" {
+		company = d.Company
+	}
+	var deviceID any
+	if d.ID != "" {
+		deviceID = d.ID
+	}
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE devices
+		   SET device_id = $2, plate = $3, model = $4, owner = $5,
+		       company_id = $6, group_name = $7, demo = $8
+		 WHERE imei = $1`,
+		d.IMEI, deviceID, d.Plate, d.Model, d.Owner, company, d.Group, d.Demo)
+	if err != nil {
+		return fmt.Errorf("postgres: update device: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("postgres: update device: no device with that IMEI")
+	}
+	return nil
+}
+
+// Devices is the method form of LoadDevices, so a handler can hold an interface instead of a
+// database handle.
+func (s *pgStore) Devices(ctx context.Context) ([]protocol.Device, error) {
+	return LoadDevices(ctx, s.db)
+}
+
+// DeviceRegistry is the writable device registry the administration screen needs. It is its own
+// interface so a handler can hold it without holding a database handle.
+type DeviceRegistry interface {
+	Devices(ctx context.Context) ([]protocol.Device, error)
+	UpdateDevice(ctx context.Context, d protocol.Device) error
+}
+
+// NewDeviceRegistry returns the device-registry part of a Postgres store.
+func NewDeviceRegistry(db *sql.DB) DeviceRegistry { return &pgStore{db: db} }
+
+var _ DeviceRegistry = (*pgStore)(nil)
+
+// LazyRegistry is the device registry before the database answers, for the same reason the
+// position store and the account store are lazy: the process opens its port first. Until the
+// database is attached, a write says "not ready" instead of failing somewhere deeper.
+type LazyRegistry struct {
+	mu    sync.RWMutex
+	inner DeviceRegistry
+}
+
+// NewLazyRegistry returns an empty handle.
+func NewLazyRegistry() *LazyRegistry { return &LazyRegistry{} }
+
+// Set attaches the real registry.
+func (l *LazyRegistry) Set(r DeviceRegistry) {
+	l.mu.Lock()
+	l.inner = r
+	l.mu.Unlock()
+}
+
+func (l *LazyRegistry) get() (DeviceRegistry, error) {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	if l.inner == nil {
+		return nil, fmt.Errorf("store: the device registry is not ready")
+	}
+	return l.inner, nil
+}
+
+// Devices reads every registered device.
+func (l *LazyRegistry) Devices(ctx context.Context) ([]protocol.Device, error) {
+	r, err := l.get()
+	if err != nil {
+		return nil, err
+	}
+	return r.Devices(ctx)
+}
+
+// UpdateDevice writes one device.
+func (l *LazyRegistry) UpdateDevice(ctx context.Context, d protocol.Device) error {
+	r, err := l.get()
+	if err != nil {
+		return err
+	}
+	return r.UpdateDevice(ctx, d)
+}
+
+var _ DeviceRegistry = (*LazyRegistry)(nil)

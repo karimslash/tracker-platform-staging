@@ -159,6 +159,7 @@ func userView(u *auth.User) map[string]any {
 		caps = append(caps, string(c))
 	}
 	return map[string]any{
+		"id":           u.ID,
 		"name":         u.Name,
 		"username":     u.Username,
 		"role":         string(u.Role),
