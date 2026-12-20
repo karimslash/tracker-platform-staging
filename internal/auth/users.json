@@ -29,7 +29,7 @@
     "name": "مشرف",
     "role": "supervisor",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-north",
     "devices": [],
     "salt": "5bec77fa4e86c01c89d42a72450bd2b5",
     "hash": "c35a2d2c0667617348b84631684b4d5ad2a4d0938869b64c15879e7fab9753ce",
@@ -41,7 +41,7 @@
     "name": "منسّق الحركة",
     "role": "dispatcher",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-south",
     "devices": [],
     "salt": "8f09bae13bffd0e8453e3ccc3746f3a2",
     "hash": "f7f3fc819a15c5a023d2ae4a97be4b4e5bdf3cb0f86577cdd885316a152882e2",
@@ -93,6 +93,71 @@
     ],
     "salt": "560b2a2f14465239c7c32653354eb3d9",
     "hash": "d49a47a3beb4d4fd5c1ad51e1f1c3f1f539318182ae4c8496d615295a03727c6",
+    "iterations": 120000
+  },
+  {
+    "id": "u-demo-manager",
+    "username": "demo-manager",
+    "name": "عرض · مدير الشركة",
+    "role": "manager",
+    "company": "karim",
+    "group": "",
+    "devices": [],
+    "salt": "6d3c8818ac27635cb96fb0f3a5f87053",
+    "hash": "63afae8a7385d88712c4bb906604183eb33afb8445f096fc6e39942bdf73385f",
+    "iterations": 120000
+  },
+  {
+    "id": "u-demo-supervisor",
+    "username": "demo-supervisor",
+    "name": "عرض · مشرف الشمال",
+    "role": "supervisor",
+    "company": "karim",
+    "group": "dammam-north",
+    "devices": [],
+    "salt": "68f38e2851b828c2402a43fcd53ceea3",
+    "hash": "11f451da933dbe9e00be709c81847f1824af5fb813f48d4fb2341468b65ddd10",
+    "iterations": 120000
+  },
+  {
+    "id": "u-demo-dispatcher",
+    "username": "demo-dispatcher",
+    "name": "عرض · منسّق الجنوب",
+    "role": "dispatcher",
+    "company": "karim",
+    "group": "dammam-south",
+    "devices": [],
+    "salt": "94197ad24b11f3e9f871235fcde0922b",
+    "hash": "64d3af3f705507773a95b28545896ac6869d2a8ca9dab0da4fab74fb443451b2",
+    "iterations": 120000
+  },
+  {
+    "id": "u-demo-client",
+    "username": "demo-client",
+    "name": "عرض · عميل",
+    "role": "client",
+    "company": "karim",
+    "group": "",
+    "devices": [
+      "869999000000101"
+    ],
+    "salt": "b86340f552d7bc638d3a4b37953279bc",
+    "hash": "4524e84fa210bfdecb3a434d8a93d02209f4e24a7afc313f125abb65b2fe50ef",
+    "iterations": 120000
+  },
+  {
+    "id": "u-demo-viewer",
+    "username": "demo-viewer",
+    "name": "عرض · مشاهد",
+    "role": "viewer",
+    "company": "karim",
+    "group": "",
+    "devices": [
+      "869999000000101",
+      "869999000000102"
+    ],
+    "salt": "7d721ce09bebb345f65b85b05ef6d78b",
+    "hash": "b910ef55175e48cd6361eb4b4278d5fc565d5dae2cfa3876a504048c1116f3bc",
     "iterations": 120000
   }
 ]

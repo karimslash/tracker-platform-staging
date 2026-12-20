@@ -5,7 +5,7 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-north",
     "demo": true
   },
   {
@@ -14,7 +14,7 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-north",
     "demo": true
   },
   {
@@ -23,7 +23,7 @@
     "model": "GT06E",
     "owner": "demo",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-north",
     "demo": true
   },
   {
@@ -32,7 +32,7 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-north",
     "demo": true
   },
   {
@@ -41,7 +41,7 @@
     "model": "GT06N",
     "owner": "demo",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-south",
     "demo": true
   },
   {
@@ -50,7 +50,7 @@
     "model": "GT06E",
     "owner": "demo",
     "company": "karim",
-    "group": "dammam",
+    "group": "dammam-south",
     "demo": true
   },
   {
@@ -59,7 +59,7 @@
     "plate": "PHONE-1",
     "model": "Traccar Client (Android, OsmAnd protocol)",
     "owner": "Karim",
-    "company": "karim",
+    "company": "personal",
     "group": "personal"
   },
   {
@@ -68,7 +68,7 @@
     "plate": "PHONE-2",
     "model": "Traccar Client (Android, OsmAnd protocol)",
     "owner": "Karim - brother in Saudi",
-    "company": "karim",
+    "company": "personal",
     "group": "personal"
   }
 ]

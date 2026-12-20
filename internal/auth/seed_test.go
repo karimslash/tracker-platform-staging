@@ -203,7 +203,65 @@ func TestSeedGuestAccountSeesOnlyDemoDevices(t *testing.T) {
 			t.Errorf("the guest can see %s, which is a real device", d.key())
 		}
 	}
-	if len(got) != len(fleet)-2 {
+	if len(got) != 6 {
 		t.Errorf("the guest sees %d devices; the fleet has %d, of which 2 are real", len(got), len(fleet))
+	}
+}
+
+// The accounts handed out for a demonstration carry the same rule as the guest: whatever they
+// can reach is synthetic. One test per account, because a demo account that quietly sees a
+// real vehicle is the same failure as the guest seeing one.
+func TestSeedDemoAccountsSeeOnlyDemoDevices(t *testing.T) {
+	fleet := loadSeedFleet(t)
+	users, err := SeedUsers()
+	if err != nil {
+		t.Fatalf("seed users: %v", err)
+	}
+	seen := 0
+	for _, u := range users {
+		if len(u.Username) < 5 || u.Username[:5] != "demo-" {
+			continue
+		}
+		seen++
+		got := visible(u, fleet)
+		if len(got) == 0 {
+			t.Errorf("%s signs in and sees nothing", u.Username)
+		}
+		for _, d := range got {
+			if !d.Demo {
+				t.Errorf("%s can see %s, which is a real device", u.Username, d.key())
+			}
+		}
+	}
+	if seen < 5 {
+		t.Fatalf("found %d demo accounts, want at least 5", seen)
+	}
+}
+
+// A demo account must see what its role sees, no more: the point of handing out five accounts
+// is that the roles differ, and an account that flattens the difference wastes the demonstration.
+func TestSeedDemoAccountsMirrorTheirRole(t *testing.T) {
+	fleet := loadSeedFleet(t)
+	users, err := SeedUsers()
+	if err != nil {
+		t.Fatalf("seed users: %v", err)
+	}
+	canonical := map[string]*User{}
+	for _, u := range users {
+		if u.Username == string(u.Role) {
+			canonical[u.Username] = u
+		}
+	}
+	for _, u := range users {
+		if len(u.Username) < 5 || u.Username[:5] != "demo-" {
+			continue
+		}
+		base := canonical[string(u.Role)]
+		if base == nil {
+			t.Fatalf("no canonical account for the role %s", u.Role)
+		}
+		if len(visible(u, fleet)) != len(visible(base, fleet)) {
+			t.Errorf("%s sees %d devices, the %s role sees %d", u.Username, len(visible(u, fleet)), u.Role, len(visible(base, fleet)))
+		}
 	}
 }
