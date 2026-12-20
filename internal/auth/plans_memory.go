@@ -158,3 +158,20 @@ func pad4(n int) string {
 }
 
 var _ Billing = (*Memory)(nil)
+
+// DeleteInvoice voids an unpaid invoice.
+func (m *Memory) DeleteInvoice(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.invoices {
+		if m.invoices[i].ID != id {
+			continue
+		}
+		if m.invoices[i].PaidOn != "" {
+			return ErrAlreadyPaid
+		}
+		m.invoices = append(m.invoices[:i], m.invoices[i+1:]...)
+		return nil
+	}
+	return ErrNotFound
+}

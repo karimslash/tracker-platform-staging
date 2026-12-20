@@ -182,3 +182,20 @@ func nullable(s string) any {
 }
 
 var _ Billing = (*PG)(nil)
+
+// DeleteInvoice voids an unpaid invoice.
+func (p *PG) DeleteInvoice(ctx context.Context, id string) error {
+	res, err := p.db.ExecContext(ctx, `DELETE FROM invoices WHERE id = $1 AND paid_on IS NULL`, id)
+	if err != nil {
+		return fmt.Errorf("auth: delete invoice: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		var exists bool
+		_ = p.db.QueryRowContext(ctx, `SELECT true FROM invoices WHERE id = $1`, id).Scan(&exists)
+		if exists {
+			return ErrAlreadyPaid
+		}
+		return ErrNotFound
+	}
+	return nil
+}

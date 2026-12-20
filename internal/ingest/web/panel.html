@@ -1550,6 +1550,10 @@ function renderBilling() {
       b.type = "button"; b.className = "link-btn"; b.textContent = "تسجيل الدفع";
       b.addEventListener("click", () => markPaid(inv, b));
       actions.appendChild(b);
+      const v = document.createElement("button");
+      v.type = "button"; v.className = "link-btn"; v.textContent = "إلغاء";
+      v.addEventListener("click", () => voidInvoice(inv, v));
+      actions.appendChild(v);
     }
     tr.appendChild(actions);
     body.appendChild(tr);
@@ -1607,6 +1611,22 @@ async function submitInvoice(ev) {
     await loadBilling($("billCompany").value);
   } catch (e) {
     msg($("invoiceMsg"), "لا أصل إلى الخدمة الآن.", "err");
+  } finally {
+    busy(btn, false);
+  }
+}
+
+async function voidInvoice(inv, btn) {
+  if (!confirm("إلغاء الفاتورة " + inv.number + "؟ تُحذف من السجل. الفاتورة المدفوعة لا تُلغى.")) return;
+  busy(btn, true);
+  try {
+    const res = await call("/api/admin/invoices/" + encodeURIComponent(inv.id), { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast("err", data.error || ("تعذّر الإلغاء (" + res.status + ")")); return; }
+    toast("ok", "تم إلغاء الفاتورة");
+    await loadBilling($("billCompany").value);
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
   } finally {
     busy(btn, false);
   }

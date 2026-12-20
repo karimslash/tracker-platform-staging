@@ -74,6 +74,9 @@ type Billing interface {
 	ListInvoices(ctx context.Context, companyID string) ([]Invoice, error)
 	CreateInvoice(ctx context.Context, inv Invoice) error
 	MarkInvoicePaid(ctx context.Context, id, method string) error
+	// DeleteInvoice voids an invoice issued by mistake. A paid invoice cannot be voided: the
+	// record of money that arrived is not something an operator should be able to erase.
+	DeleteInvoice(ctx context.Context, id string) error
 	// Usage counts what a company currently has, so a limit can be checked before a write.
 	Usage(ctx context.Context, companyID string) (devices int, users int, err error)
 }

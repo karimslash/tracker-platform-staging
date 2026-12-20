@@ -220,3 +220,37 @@ func (s *Server) adminMarkInvoicePaid(w http.ResponseWriter, r *http.Request) {
 	s.audit("invoice.paid", r.PathValue("id"), actor.Username+" سجّل دفعة")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
+
+// adminDeleteInvoice voids an invoice issued by mistake. A paid one is refused: the record of
+// money that arrived is not something an operator should be able to erase.
+func (s *Server) adminDeleteInvoice(w http.ResponseWriter, r *http.Request) {
+	actor, _ := s.caller(r)
+	if actor == nil {
+		writeAuth(w)
+		return
+	}
+	if !actor.Can(auth.CapTenants) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "لا تملك صلاحية إلغاء فاتورة"})
+		return
+	}
+	b, ok := s.billingStore()
+	if !ok {
+		s.notReady(w)
+		return
+	}
+	err := b.DeleteInvoice(r.Context(), r.PathValue("id"))
+	switch {
+	case errors.Is(err, auth.ErrAlreadyPaid):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "لا يمكن إلغاء فاتورة مسجّلة مدفوعة"})
+		return
+	case errors.Is(err, auth.ErrNotFound):
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "فاتورة غير موجودة"})
+		return
+	case err != nil:
+		s.Log.Error("delete invoice", "err", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "تعذّر إلغاء الفاتورة"})
+		return
+	}
+	s.audit("invoice.deleted", r.PathValue("id"), actor.Username+" ألغى فاتورة")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}

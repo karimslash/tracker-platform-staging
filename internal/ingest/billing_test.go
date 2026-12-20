@@ -131,3 +131,52 @@ func TestManagerCannotReadAnotherCompanysBilling(t *testing.T) {
 		t.Fatalf("a manager read another company's billing: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// An invoice issued by mistake has to be voidable, and one already settled must not be: the
+// record of money that arrived is not something an operator gets to erase.
+func TestVoidingAnInvoice(t *testing.T) {
+	s, _ := billingServer(t)
+	h := s.Handler()
+	admin := login(t, h, "admin")
+
+	if rec := post(t, h, "/api/admin/invoices", admin, `{"company":"karim","amount_cents":1000}`); rec.Code != http.StatusOK {
+		t.Fatalf("issue: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := get(t, h, "/api/admin/billing?company=karim", admin)
+	var data struct {
+		Invoices []struct {
+			ID string `json:"id"`
+		} `json:"invoices"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &data)
+	if len(data.Invoices) != 1 {
+		t.Fatalf("expected one invoice, got %d", len(data.Invoices))
+	}
+	id := data.Invoices[0].ID
+
+	del := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodDelete, "/api/admin/invoices/"+id, nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	h.ServeHTTP(del, req)
+	if del.Code != http.StatusOK {
+		t.Fatalf("void: %d %s", del.Code, del.Body.String())
+	}
+
+	// A settled invoice is not voidable.
+	if rec := post(t, h, "/api/admin/invoices", admin, `{"company":"karim","amount_cents":2000}`); rec.Code != http.StatusOK {
+		t.Fatalf("issue second: %d", rec.Code)
+	}
+	rec = get(t, h, "/api/admin/billing?company=karim", admin)
+	_ = json.Unmarshal(rec.Body.Bytes(), &data)
+	id = data.Invoices[0].ID
+	if rec := post(t, h, "/api/admin/invoices/"+id+"/paid", admin, `{"method":"تحويل بنكي"}`); rec.Code != http.StatusOK {
+		t.Fatalf("pay: %d", rec.Code)
+	}
+	del = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/admin/invoices/"+id, nil)
+	req.Header.Set("Authorization", "Bearer "+admin)
+	h.ServeHTTP(del, req)
+	if del.Code != http.StatusConflict {
+		t.Fatalf("a paid invoice was voided: %d %s", del.Code, del.Body.String())
+	}
+}
