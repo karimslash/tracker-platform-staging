@@ -100,6 +100,12 @@ func (s *Server) adminSetSubscription(w http.ResponseWriter, r *http.Request) {
 	if body.Status == "" {
 		body.Status = "active"
 	}
+	if body.RenewsOn != "" {
+		if _, ok := parseDay(body.RenewsOn, s.reportLoc()); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "تاريخ التجديد غير صالح، الصيغة سنة-شهر-يوم"})
+			return
+		}
+	}
 	switch body.Status {
 	case "trial", "active", "past_due", "canceled":
 	default:
@@ -163,6 +169,12 @@ func (s *Server) adminCreateInvoice(w http.ResponseWriter, r *http.Request) {
 	if body.Company == "" || body.AmountCents <= 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "الشركة والمبلغ مطلوبان"})
 		return
+	}
+	if body.DueOn != "" {
+		if _, ok := parseDay(body.DueOn, s.reportLoc()); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "تاريخ الاستحقاق غير صالح، الصيغة سنة-شهر-يوم"})
+			return
+		}
 	}
 	b, ok := s.billingStore()
 	if !ok {

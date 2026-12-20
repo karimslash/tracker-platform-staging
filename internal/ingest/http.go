@@ -47,6 +47,8 @@ type Server struct {
 	TileUpstreams []TileUpstream
 	// Tiles is the client used for those fetches. Nil means a client with a timeout.
 	Tiles *http.Client
+	// Loc is the fleet's calendar, for reports that cut days at local midnight. Nil means UTC.
+	Loc *time.Location
 	// Auth holds people and sessions. Nil means the embedded staging accounts.
 	Auth auth.Store
 	// Devices is the writable device registry, for the administration screen. Nil means this
@@ -172,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/ingest/osmand", s.osmand)
 	mux.HandleFunc("/api/positions/latest", s.latest)
 	mux.HandleFunc("/api/devices/status", s.deviceStatus)
+	mux.HandleFunc("GET /api/reports/daily", s.dailyReport)
 	mux.HandleFunc("/api/trips", s.trips)
 	mux.HandleFunc("/map", s.mapPage)
 	mux.HandleFunc("/", s.page)

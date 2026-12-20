@@ -32,6 +32,9 @@ type Store interface {
 	SaveEvent(ctx context.Context, e Event) error
 	Counts() (positions int64, events int64)
 	Recent(limit int) []protocol.Position
+	// Range reads one device's positions between two instants, oldest first. It exists for the
+	// reports screen, which needs a period rather than "the newest N rows".
+	Range(ctx context.Context, deviceRef string, from, to time.Time, limit int) ([]protocol.Position, error)
 	// LastSeen reports when each device last delivered a position. The offline rule is
 	// "no report within the window", so this is the only fact it needs.
 	LastSeen() map[string]time.Time
@@ -115,6 +118,26 @@ func (s *fileStore) Counts() (int64, int64) {
 	return s.positions, s.events
 }
 
+// Range reads the ring buffer for one device inside a period. The file store keeps only a
+// ring, so a long period on a file-backed instance returns what the ring holds and the report
+// says how many points it saw.
+func (s *fileStore) Range(_ context.Context, deviceRef string, from, to time.Time, limit int) ([]protocol.Position, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]protocol.Position, 0, limit)
+	for _, p := range s.ring {
+		at := time.Unix(p.Timestamp, 0).UTC()
+		if p.DeviceID != deviceRef || at.Before(from) || !at.Before(to) {
+			continue
+		}
+		out = append(out, p)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
 func (s *fileStore) Recent(limit int) []protocol.Position {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,6 +219,24 @@ func (m *Memory) Recent(limit int) []protocol.Position {
 		limit = len(out)
 	}
 	return out[:limit]
+}
+
+// Range reads one device's positions inside a period, oldest first.
+func (m *Memory) Range(_ context.Context, deviceRef string, from, to time.Time, limit int) ([]protocol.Position, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]protocol.Position, 0, limit)
+	for _, p := range m.Positions {
+		at := time.Unix(p.Timestamp, 0).UTC()
+		if p.DeviceID != deviceRef || at.Before(from) || !at.Before(to) {
+			continue
+		}
+		out = append(out, p)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
 }
 
 func (m *Memory) LastSeen() map[string]time.Time {

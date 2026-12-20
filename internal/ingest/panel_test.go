@@ -498,6 +498,20 @@ func TestPanelHasARealAdminScreen(t *testing.T) {
 	if strings.Contains(page, "شاشات الإدارة نفسها لم تُبنَ بعد") {
 		t.Fatal("the old placeholder text is still in the page")
 	}
+	// The reports screen is real too: a device picker, a period and a CSV export.
+	for _, want := range []string{`id="view-reports"`, `id="repTable"`, `id="repDevice"`, `id="repCsv"`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the reports screen is missing %s", want)
+		}
+	}
+	if strings.Contains(page, "لا يوجد تقرير جاهز بعد") {
+		t.Fatal("the reports placeholder is still in the page")
+	}
+	// Native date inputs render the browser's own locale, which puts mm/dd/yyyy in an Arabic
+	// screen. The product asks for a date in one written format instead.
+	if strings.Contains(page, `type="date"`) {
+		t.Fatal("a native date input is back: it shows the browser locale, not Arabic")
+	}
 }
 
 // A browser that signed in through the form keeps the token in sessionStorage as well as the

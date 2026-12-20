@@ -105,3 +105,12 @@ func (l *Lazy) Close() error {
 	}
 	return s.Close()
 }
+
+// Range delegates to the attached store.
+func (l *Lazy) Range(ctx context.Context, deviceRef string, from, to time.Time, limit int) ([]protocol.Position, error) {
+	s, err := l.get()
+	if err != nil {
+		return nil, err
+	}
+	return s.Range(ctx, deviceRef, from, to, limit)
+}

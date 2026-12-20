@@ -181,3 +181,33 @@ func (s *pgStore) PurgeDemoPositions(ctx context.Context, imeis []string, keepPr
 	s.mu.Unlock()
 	return n, nil
 }
+
+// Range reads one device's positions inside a period, oldest first. The order is by the
+// device's own timestamp, not by arrival: a tracker that was offline delivers its backlog in a
+// burst, and a daily report has to count it on the day it was driven.
+func (s *pgStore) Range(ctx context.Context, deviceRef string, from, to time.Time, limit int) ([]protocol.Position, error) {
+	if limit <= 0 || limit > 20000 {
+		limit = 20000
+	}
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT protocol, device_ref, lat, lon, speed_kmh, course, sats, accuracy_m, battery,
+		       valid, ignition, extract(epoch FROM device_ts)::bigint
+		  FROM positions
+		 WHERE device_ref = $1 AND device_ts >= $2 AND device_ts < $3
+		 ORDER BY device_ts ASC
+		 LIMIT $4`, deviceRef, from.UTC(), to.UTC(), limit)
+	if err != nil {
+		return nil, fmt.Errorf("postgres: range: %w", err)
+	}
+	defer rows.Close()
+	var out []protocol.Position
+	for rows.Next() {
+		var p protocol.Position
+		if err := rows.Scan(&p.Protocol, &p.DeviceID, &p.Lat, &p.Lon, &p.SpeedKmh, &p.Course,
+			&p.Sats, &p.AccuracyM, &p.Battery, &p.Valid, &p.Ignition, &p.Timestamp); err != nil {
+			return nil, fmt.Errorf("postgres: range: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}

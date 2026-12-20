@@ -470,13 +470,40 @@
 
     <!-- reports -->
     <section id="view-reports" class="view hidden">
-      <div class="page-head"><div><h2>التقارير</h2><p>لم تُبنَ بعد</p></div></div>
+      <div class="page-head">
+        <div><h2>التقارير</h2><p>مسافة يومية لكل جهاز — والانقطاعات لا تُحسب مسافة</p></div>
+      </div>
       <div class="card">
-        <div class="empty">
-          <div class="big">لا يوجد تقرير جاهز بعد</div>
-          ما ستحتويه هذه الشاشة: مسافة يومية لكل جهاز، تجميع شهري، وتصدير CSV وPDF.<br>
-          الأرقام التي ستُبنى عليها موجودة الآن في <a href="#/trips">شاشة الرحلات</a>.
+        <div class="toolbar">
+          <div class="grow">
+            <label for="repDevice">الجهاز</label>
+            <select id="repDevice"></select>
+          </div>
+          <div>
+            <label for="repFrom">من</label>
+            <input id="repFrom" inputmode="numeric" placeholder="2026-12-14" autocomplete="off">
+          </div>
+          <div>
+            <label for="repTo">إلى</label>
+            <input id="repTo" inputmode="numeric" placeholder="2026-12-20" autocomplete="off">
+          </div>
+          <div class="grow" style="max-width:170px">
+            <span class="field-label">&nbsp;</span>
+            <button class="btn" id="repRun" type="button">اعرض التقرير</button>
+          </div>
+          <div class="grow" style="max-width:170px">
+            <span class="field-label">&nbsp;</span>
+            <button class="btn ghost" id="repCsv" type="button">تنزيل CSV</button>
+          </div>
         </div>
+        <p class="fine">التواريخ بصيغة سنة-شهر-يوم، واليوم يُحسب بتوقيت الرياض.</p>
+        <div class="form-msg hidden" id="repMsg"></div>
+        <div class="scroll"><table id="repTable" class="hidden">
+          <thead><tr><th>اليوم</th><th>المسافة</th><th>الإشارات</th><th>الانقطاعات</th><th>أول إشارة</th><th>آخر إشارة</th></tr></thead>
+          <tbody id="repBody"></tbody>
+        </table></div>
+        <div class="empty hidden" id="repEmpty"></div>
+        <div class="fine" id="repTotal" style="margin-top:10px"></div>
       </div>
     </section>
 
@@ -595,7 +622,7 @@
                 <option value="canceled">ملغى</option>
               </select>
             </div>
-            <div><label for="planRenews">تاريخ التجديد</label><input id="planRenews" type="date"></div>
+            <div><label for="planRenews">تاريخ التجديد (سنة-شهر-يوم)</label><input id="planRenews" inputmode="numeric" placeholder="2027-01-05" autocomplete="off"></div>
             <div><label for="planNote">ملاحظة</label><input id="planNote"></div>
           </div>
           <div class="form-msg hidden" id="planMsg"></div>
@@ -611,7 +638,7 @@
         <form id="invoiceForm" class="admin-form hidden" style="margin-top:12px">
           <div class="admin-grid">
             <div><label for="invAmount">المبلغ (ريال)</label><input id="invAmount" inputmode="decimal"></div>
-            <div><label for="invDue">الاستحقاق</label><input id="invDue" type="date"></div>
+            <div><label for="invDue">الاستحقاق (سنة-شهر-يوم)</label><input id="invDue" inputmode="numeric" placeholder="2026-12-31" autocomplete="off"></div>
             <div><label for="invNote">ملاحظة</label><input id="invNote"></div>
           </div>
           <div class="form-msg hidden" id="invoiceMsg"></div>
@@ -1460,6 +1487,120 @@ async function submitCompany(ev) {
 }
 
 
+
+/* ---------- reports ---------- */
+// One vehicle, a period, a row per day. The screen says what the numbers are and what they
+// are not: a silence is a gap, not distance, and the CSV is the same numbers as a file.
+function reportDates() {
+  const today = new Date();
+  const iso = d => d.toISOString().slice(0, 10);
+  const from = new Date(today.getTime() - 6 * 86400000);
+  return { from: iso(from), to: iso(today) };
+}
+
+function fillReportDevices() {
+  const sel = $("repDevice");
+  const keep = sel.value;
+  sel.innerHTML = "";
+  devices.forEach(d => {
+    const o = document.createElement("option");
+    o.value = d.id;
+    o.textContent = (d.plate ? d.plate + " — " : "") + d.id + (d.demo ? " · تجريبي" : "");
+    sel.appendChild(o);
+  });
+  if (keep && devices.some(d => d.id === keep)) sel.value = keep;
+}
+
+function reportQuery(format) {
+  const dev = $("repDevice").value;
+  if (!dev) return "";
+  const q = new URLSearchParams({ device: dev });
+  if ($("repFrom").value.trim()) q.set("from", $("repFrom").value.trim());
+  if ($("repTo").value.trim()) q.set("to", $("repTo").value.trim());
+  if (format) q.set("format", format);
+  return "/api/reports/daily?" + q.toString();
+}
+
+async function loadReport() {
+  if (!devices.length) {
+    show($("repTable"), false);
+    show($("repEmpty"), true);
+    $("repEmpty").textContent = "لا يوجد جهاز مسند إليك بعد.";
+    return;
+  }
+  fillReportDevices();
+  if (!$("repFrom").value) { const d = reportDates(); $("repFrom").value = d.from; $("repTo").value = d.to; }
+  msg($("repMsg"), "جارٍ حساب التقرير…");
+  try {
+    const res = await call(reportQuery());
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      msg($("repMsg"), data.error || ("تعذّر حساب التقرير (" + res.status + ")"), "err");
+      return;
+    }
+    msg($("repMsg"), "");
+    renderReport(data);
+  } catch (e) {
+    msg($("repMsg"), "لا أصل إلى الخدمة الآن. أعد المحاولة.", "err");
+  }
+}
+
+function renderReport(data) {
+  const days = data.days || [];
+  const body = $("repBody");
+  body.innerHTML = "";
+  show($("repTable"), days.length > 0);
+  show($("repEmpty"), days.length === 0);
+  if (!days.length) {
+    $("repEmpty").textContent = "لا توجد إشارات في هذه الفترة. جرّب فترة أوسع أو جهازًا آخر.";
+  }
+  const km = m => (m / 1000).toFixed(2) + " كم";
+  days.forEach(d => {
+    const tr = document.createElement("tr");
+    const cells = [
+      d.date,
+      km(d.distance_m),
+      String(d.points),
+      d.gaps ? d.gaps + " (" + Math.round(d.gap_seconds / 60) + " دقيقة)" : "لا يوجد",
+      d.first_at ? fmtClock(d.first_at) : "—",
+      d.last_at ? fmtClock(d.last_at) : "—"
+    ];
+    cells.forEach(t => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
+    body.appendChild(tr);
+  });
+  $("repTotal").textContent = days.length
+    ? "الإجمالي: " + km(data.total_m) + " على " + data.points + " إشارة · انقطاعات: " + data.gaps + " · المنطقة الزمنية: " + data.timezone
+    : "";
+}
+
+async function downloadReportCSV() {
+  const url = reportQuery("csv");
+  if (!url) return;
+  const btn = $("repCsv");
+  busy(btn, true);
+  try {
+    const res = await call(url);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      msg($("repMsg"), data.error || ("تعذّر التصدير (" + res.status + ")"), "err");
+      return;
+    }
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "report-" + $("repDevice").value + ".csv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+    toast("ok", "تم تنزيل الملف");
+  } catch (e) {
+    msg($("repMsg"), "لا أصل إلى الخدمة الآن.", "err");
+  } finally {
+    busy(btn, false);
+  }
+}
+
 /* ---------- plans and money ---------- */
 // Money is recorded, never collected: this screen issues a bill and marks it paid when the
 // transfer arrives. There is no gateway behind it and the screen says so.
@@ -1668,6 +1809,7 @@ function showView(name) {
   }
   if (known === "dashboard") { loadHealth(); renderDashboard(); }
   if (known === "admin") loadAdmin();
+  if (known === "reports") loadReport();
 }
 function route() {
   const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "");
@@ -1690,6 +1832,9 @@ $("adminReload").addEventListener("click", loadAdmin);
 $("planForm").addEventListener("submit", submitPlan);
 $("invoiceForm").addEventListener("submit", submitInvoice);
 $("billCompany").addEventListener("change", () => loadBilling($("billCompany").value));
+$("repRun").addEventListener("click", loadReport);
+$("repCsv").addEventListener("click", downloadReportCSV);
+$("repDevice").addEventListener("change", loadReport);
 $("loginBtn").addEventListener("click", async () => {
   const btn = $("loginBtn");
   busy(btn, true);

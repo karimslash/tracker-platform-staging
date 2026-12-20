@@ -151,11 +151,21 @@ func main() {
 		log.Warn("API_TOKEN is not set: read endpoints are closed")
 	}
 
+	// The fleet's calendar. Reports cut days at local midnight, and a day that starts at UTC
+	// midnight is the wrong day for the person reading it.
+	fleetTZ := env("FLEET_TZ", "Asia/Riyadh")
+	loc, lerr := time.LoadLocation(fleetTZ)
+	if lerr != nil {
+		log.Warn("unknown FLEET_TZ, falling back to UTC", "tz", fleetTZ, "err", lerr)
+		loc = time.UTC
+	}
+
 	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
 	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts, Devices: devices,
 		MaxAge:   time.Duration(maxAgeDays) * 24 * time.Hour,
 		Ready:    func() bool { ok, _ := lazy.Ready(); return ok },
-		GapAfter: trip.DefaultGapAfter}
+		GapAfter: trip.DefaultGapAfter,
+		Loc:      loc}
 	srv := &http.Server{
 		Addr:              ":" + port,
 		Handler:           api.Handler(),
