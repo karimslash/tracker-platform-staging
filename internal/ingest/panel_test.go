@@ -512,6 +512,10 @@ func TestPanelHasARealAdminScreen(t *testing.T) {
 	if !strings.Contains(page, "show(el, !!(text || kind));") {
 		t.Fatal("clearing a form message leaves an empty box on the page")
 	}
+	// On a phone the report hides its two clock columns instead of clipping them mid-word.
+	if !strings.Contains(page, "#repTable th:nth-child(5)") {
+		t.Fatal("the report table has no narrow-screen rule for its clock columns")
+	}
 	if strings.Contains(page, "لا يوجد تقرير جاهز بعد") {
 		t.Fatal("the reports placeholder is still in the page")
 	}

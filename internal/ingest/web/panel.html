@@ -205,6 +205,13 @@
     .kpi{padding:14px}
     .kpi .value{font-size:24px}
     .wrap{padding:16px 14px 48px}
+    /* On a phone the report keeps the four numbers a person actually reads. The two clock
+       columns would only be half-visible, and a column clipped mid-word reads as a broken
+       screen rather than as a table that scrolls. */
+    #repTable th:nth-child(5), #repTable td:nth-child(5),
+    #repTable th:nth-child(6), #repTable td:nth-child(6){display:none}
+    #repTable{font-size:12.5px}
+    #repTable th, #repTable td{padding:8px 6px;white-space:nowrap}
   }
   .stale{height:3px;border-radius:2px;background:var(--line);margin-top:7px;overflow:hidden;max-width:220px}
   .stale i{display:block;height:100%;background:var(--ok);border-radius:2px;transition:width .5s}
