@@ -707,9 +707,10 @@ function busy(btn, on) {
   btn.disabled = on;
 }
 function msg(el, text, kind) {
-  el.textContent = text;
+  el.textContent = text || "";
   el.className = "form-msg" + (kind ? " " + kind : "");
-  show(el, true);
+  // Clearing a message has to hide the box too, or an empty bordered strip is left on the page.
+  show(el, !!(text || kind));
 }
 function countUp(el, to, suffix) {
   const from = 0, dur = 620, t0 = performance.now();

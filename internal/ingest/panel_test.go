@@ -508,6 +508,10 @@ func TestPanelHasARealAdminScreen(t *testing.T) {
 	if !strings.Contains(page, "function fleetClock(") || !strings.Contains(page, "timeZone: tz") {
 		t.Fatal("the report does not format its clock times in the fleet timezone")
 	}
+	// A cleared message hides its box; an empty bordered strip under the toolbar reads as a bug.
+	if !strings.Contains(page, "show(el, !!(text || kind));") {
+		t.Fatal("clearing a form message leaves an empty box on the page")
+	}
 	if strings.Contains(page, "لا يوجد تقرير جاهز بعد") {
 		t.Fatal("the reports placeholder is still in the page")
 	}
