@@ -52,7 +52,16 @@
 
   /* ---------- login ---------- */
   .auth{min-height:100vh;display:grid;grid-template-columns:1.05fr .95fr}
-  @media (max-width:900px){.auth{grid-template-columns:1fr}}
+  @media (max-width:900px){
+    .auth{grid-template-columns:1fr}
+    /* On a phone the brand block is a header, not a poster: the form and its button must be
+       reachable without scrolling past a story. */
+    .auth-brand{padding:20px 20px 16px;gap:10px;border-inline-start:0;border-bottom:1px solid var(--line)}
+    .auth-copy h1{font-size:19px;max-width:none}
+    .auth-copy p,.auth-points,.route{display:none}
+    .auth-form{padding:20px 20px 36px;align-items:flex-start}
+    .auth-card{margin:0 auto}
+  }
   .auth-brand{position:relative;overflow:hidden;background:
       radial-gradient(120% 90% at 100% 0%,var(--accent-soft),transparent 60%),
       linear-gradient(160deg,var(--bg-2),var(--bg));
@@ -147,8 +156,10 @@
   .kpi .label{font-size:12px;color:var(--muted)}
   .kpi .value{font-size:28px;font-weight:600;letter-spacing:-.02em}
   .kpi .value small{font-size:13px;color:var(--muted);font-weight:400;margin-inline-start:4px}
-  .kpi::after{content:"";position:absolute;inset-inline-start:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.9}
-  .kpi.ok::after{background:var(--ok)} .kpi.warn::after{background:var(--warn)} .kpi.demo::after{background:var(--demo)}
+  .kpi .label{display:flex;align-items:center;gap:7px}
+  .kpi .label::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);flex:0 0 auto}
+  .kpi.ok .label::before{background:var(--ok)} .kpi.warn .label::before{background:var(--warn)}
+  .kpi.demo .label::before{background:var(--demo)}
   .grid-2{display:grid;grid-template-columns:1.35fr .65fr;gap:14px}
   @media (max-width:860px){.grid-2{grid-template-columns:1fr}}
 
@@ -184,6 +195,12 @@
   .row .side{display:flex;align-items:center;gap:8px;flex:0 0 auto;white-space:nowrap}
   @media (max-width:520px){
     .row .side{width:100%;justify-content:flex-start}
+    nav a{padding:7px 9px;font-size:12.5px}
+    .kpis{grid-template-columns:repeat(2,1fr);gap:10px}
+    .kpis > :last-child:nth-child(odd){grid-column:1 / -1}
+    .kpi{padding:14px}
+    .kpi .value{font-size:24px}
+    .wrap{padding:16px 14px 48px}
   }
   .stale{height:3px;border-radius:2px;background:var(--line);margin-top:7px;overflow:hidden;max-width:220px}
   .stale i{display:block;height:100%;background:var(--ok);border-radius:2px;transition:width .5s}
