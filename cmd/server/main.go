@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/karim/tracker/internal/alert"
 	"github.com/karim/tracker/internal/auth"
 	"github.com/karim/tracker/internal/demo"
 	"github.com/karim/tracker/internal/fleettz"
@@ -55,6 +56,12 @@ func main() {
 	// down and ends up in a restart loop; a sleeping Neon is exactly that case.
 	lazy := store.NewLazy()
 	st := store.Store(lazy)
+
+	// Zones and alerts are filled in once the database is connected, further down. They stay
+	// nil without one, and the screens then say the feature is unavailable instead of failing
+	// at the first request.
+	var zoneStore alert.Store
+	var engine *alert.Engine
 
 	// The demo writer is off unless DEMO_INGEST is explicitly on, and even then it can only
 	// write for devices marked demo in the registry - it refuses anything else by name. It is
@@ -106,6 +113,10 @@ func main() {
 						}
 					}
 					accounts.Set(auth.OpenPostgresStore(db))
+					// Zones and alerts need rows, so they exist only when there is a database.
+					// Without one the screens say so rather than pretending to save.
+					zoneStore = alert.OpenPG(db)
+					engine = alert.NewEngine()
 					devices.Set(store.NewDeviceRegistry(db))
 					// The registry file is imported once, then the database is the record.
 					if fileDevices := reg.All(); len(fileDevices) > 0 {
@@ -158,6 +169,7 @@ func main() {
 
 	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
 	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts, Devices: devices,
+		Zones: zoneStore, Engine: engine,
 		MaxAge:   time.Duration(maxAgeDays) * 24 * time.Hour,
 		Ready:    func() bool { ok, _ := lazy.Ready(); return ok },
 		GapAfter: trip.DefaultGapAfter,

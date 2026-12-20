@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/karim/tracker/internal/alert"
 	"github.com/karim/tracker/internal/auth"
 	"github.com/karim/tracker/internal/protocol"
 	"github.com/karim/tracker/internal/store"
@@ -54,6 +55,16 @@ type Server struct {
 	// Devices is the writable device registry, for the administration screen. Nil means this
 	// process has no database and the screen says so instead of pretending to save.
 	Devices DeviceAdmin
+	// Zones holds the geofences and the alerts they produced. Nil means this process has no
+	// database and the alerts screens say so instead of pretending to save.
+	Zones alert.Store
+	// Engine remembers where each vehicle was relative to each zone, so an alert is written
+	// when the state changes and not once per position. Nil disables evaluation.
+	Engine *alert.Engine
+
+	zoneMu    sync.Mutex
+	zoneCache map[string]cachedZones
+
 	// CORSOrigins are the browser origins allowed to read this API. The map page is
 	// published as a static site on another host, so it has to be named here; the token is
 	// still required for every read, so an origin alone is not a way in.
@@ -175,6 +186,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/positions/latest", s.latest)
 	mux.HandleFunc("/api/devices/status", s.deviceStatus)
 	mux.HandleFunc("GET /api/reports/daily", s.dailyReport)
+	mux.HandleFunc("GET /api/zones", s.listZones)
+	mux.HandleFunc("POST /api/zones", s.createZone)
+	mux.HandleFunc("DELETE /api/zones/{id}", s.deleteZone)
+	mux.HandleFunc("GET /api/alerts", s.listAlerts)
 	mux.HandleFunc("/api/trips", s.trips)
 	mux.HandleFunc("/map", s.mapPage)
 	mux.HandleFunc("/", s.page)
@@ -319,6 +334,9 @@ func (s *Server) osmand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("osmand stored", "device", device.Plate, "lat", p.Lat, "lon", p.Lon, "speed", p.SpeedKmh)
+	// The zone check runs on the stored position, so an alert cannot exist for a point the
+	// database does not have.
+	s.observeDevice(r.Context(), device, p)
 	// Traccar answers with the number of records it accepted; clients log this value.
 	fmt.Fprint(w, "1")
 }
