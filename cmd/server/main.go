@@ -18,6 +18,7 @@ import (
 
 	"github.com/karim/tracker/internal/auth"
 	"github.com/karim/tracker/internal/demo"
+	"github.com/karim/tracker/internal/fleettz"
 	"github.com/karim/tracker/internal/ingest"
 	"github.com/karim/tracker/internal/protocol"
 	"github.com/karim/tracker/internal/store"
@@ -153,12 +154,7 @@ func main() {
 
 	// The fleet's calendar. Reports cut days at local midnight, and a day that starts at UTC
 	// midnight is the wrong day for the person reading it.
-	fleetTZ := env("FLEET_TZ", "Asia/Riyadh")
-	loc, lerr := time.LoadLocation(fleetTZ)
-	if lerr != nil {
-		log.Warn("unknown FLEET_TZ, falling back to UTC", "tz", fleetTZ, "err", lerr)
-		loc = time.UTC
-	}
+	loc := fleettz.Load(env("FLEET_TZ", fleettz.Default), log)
 
 	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
 	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts, Devices: devices,
