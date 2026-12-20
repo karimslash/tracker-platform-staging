@@ -110,6 +110,11 @@ func (s *Server) zonesStore() (alert.Store, bool) {
 	if s.Zones == nil || !s.storageReady() {
 		return nil, false
 	}
+	// A holder that is not filled yet answers "not ready" rather than an empty list, so a
+	// screen never shows "no zones" for a database that is still connecting.
+	if lz, ok := s.Zones.(interface{ Ready() bool }); ok && !lz.Ready() {
+		return nil, false
+	}
 	return s.Zones, true
 }
 
