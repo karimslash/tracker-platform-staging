@@ -92,10 +92,28 @@ func (r *Registry) All() []Device {
 	return out
 }
 
+// Len is the number of devices, not the number of index entries. A device with both an IMEI
+// and an id is indexed twice so it resolves under either name; counting the map would report
+// ten devices for six trackers, and a log line that overstates the fleet is a log line nobody
+// can trust.
 func (r *Registry) Len() int {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	return len(r.devices)
+	return len(r.All())
+}
+
+// Reset replaces the whole index. It exists because the database, not this map, is the
+// record: the registry is a copy of it, rebuilt at boot and after a change.
+func (r *Registry) Reset(devices []Device) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.devices = map[string]Device{}
+	for _, d := range devices {
+		if d.IMEI != "" {
+			r.devices[d.IMEI] = d
+		}
+		if d.ID != "" {
+			r.devices[d.ID] = d
+		}
+	}
 }
 
 // LoadRegistry reads the device list. The file is plain JSON so a new device is a

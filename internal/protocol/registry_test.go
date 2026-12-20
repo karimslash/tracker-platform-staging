@@ -66,3 +66,26 @@ func TestAllIsStable(t *testing.T) {
 		t.Fatalf("not sorted by key: %s %s %s", la[0].IMEI, la[1].IMEI, la[2].IMEI)
 	}
 }
+
+// Reset replaces the index completely: a device removed from the record must stop being
+// reachable by both of its names, or a deleted tracker keeps reporting.
+func TestResetReplacesTheIndex(t *testing.T) {
+	r := NewRegistry()
+	r.Add(Device{IMEI: "1", ID: "one"})
+	r.Reset([]Device{{IMEI: "2", ID: "two"}})
+	if _, ok := r.Get("1"); ok {
+		t.Fatal("a device dropped by Reset is still reachable by IMEI")
+	}
+	if _, ok := r.Get("one"); ok {
+		t.Fatal("a device dropped by Reset is still reachable by id")
+	}
+	if d, ok := r.Get("2"); !ok || d.ID != "two" {
+		t.Fatalf("the new device is not reachable: %v %v", d, ok)
+	}
+	if d, ok := r.Get("two"); !ok || d.IMEI != "2" {
+		t.Fatalf("the new device is not reachable by id: %v %v", d, ok)
+	}
+	if r.Len() != 1 {
+		t.Fatalf("registry holds %d devices, want 1", r.Len())
+	}
+}

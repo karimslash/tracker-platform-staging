@@ -56,15 +56,29 @@ func main() {
 	st := store.Store(lazy)
 
 	// The demo writer is off unless DEMO_INGEST is explicitly on, and even then it can only
-	// write for devices marked demo in the registry - it refuses anything else by name.
-	if demo.Enabled(os.Getenv("DEMO_INGEST")) {
-		if devices, derr := demo.DevicesFrom(reg.All()); derr != nil {
-			log.Error("demo ingest refused", "err", derr)
-		} else if len(devices) > 0 {
-			writer := &demo.Writer{Store: st, Log: log, Devices: devices}
-			go writer.Run(ctx)
-			log.Warn("DEMO_INGEST is on: synthetic positions for demo devices only", "devices", len(devices))
+	// write for devices marked demo in the registry - it refuses anything else by name. It is
+	// started only once the registry has been filled from the database, because a writer
+	// started against an empty registry would have nothing to write and would say nothing.
+	startDemo := func() {
+		if !demo.Enabled(os.Getenv("DEMO_INGEST")) {
+			return
 		}
+		devices, derr := demo.DevicesFrom(reg.All())
+		if derr != nil {
+			log.Error("demo ingest refused", "err", derr)
+			return
+		}
+		if len(devices) == 0 {
+			log.Warn("DEMO_INGEST is on but the registry holds no demo devices")
+			return
+		}
+		writer := &demo.Writer{Store: st, Log: log, Devices: devices}
+		go writer.Run(ctx)
+		log.Warn("DEMO_INGEST is on: synthetic positions for demo devices only", "devices", len(devices))
+	}
+	if dsn == "" {
+		// Without a database the file is the record, and it is already loaded.
+		startDemo()
 	}
 	// People and sessions live in the database once it answers. Until then the handle says
 	// "not ready" instead of pretending a password is wrong.
@@ -90,6 +104,21 @@ func main() {
 						}
 					}
 					accounts.Set(auth.OpenPostgresStore(db))
+					// The registry file is imported once, then the database is the record.
+					if fileDevices := reg.All(); len(fileDevices) > 0 {
+						if n, derr := store.SeedDevicesInto(ctx, db, fileDevices); derr != nil {
+							log.Error("cannot import the device registry", "err", derr)
+						} else if n > 0 {
+							log.Warn("imported the device registry into the database", "devices", n)
+						}
+					}
+					if devices, derr := store.LoadDevices(ctx, db); derr != nil {
+						log.Error("cannot read the device registry", "err", derr)
+					} else if len(devices) > 0 {
+						reg.Reset(devices)
+						log.Info("device registry loaded", "devices", len(devices))
+						startDemo()
+					}
 				}
 			} else {
 				inner, err = store.OpenFile(env("DATA", "data"), 500)
