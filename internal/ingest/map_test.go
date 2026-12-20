@@ -224,3 +224,41 @@ func TestMapPageDoesNotDefaultToARealDevice(t *testing.T) {
 		t.Fatal("the map page has no empty state for a link that carries no device")
 	}
 }
+
+// A session that is not allowed to see a device must not be able to open the map for it: the
+// page used to render and then name the vehicle in its empty state, which is a real device's
+// name handed to an account scoped away from it.
+func TestMapPageRefusesADeviceOutsideTheSessionScope(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+
+	// The client account in the fixture may see karim-phone and nothing else.
+	session := login(t, h, "client")
+	req := httptest.NewRequest(http.MethodGet, "/map?device=karim-van", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: session})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("out-of-scope map page status = %d, want 404", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "karim-van") {
+		t.Fatal("the refusal names the device it refused")
+	}
+
+	// The device the account does hold still opens.
+	req = httptest.NewRequest(http.MethodGet, "/map?device=karim-phone", nil)
+	req.AddCookie(&http.Cookie{Name: SessionCookie, Value: session})
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("in-scope map page status = %d, want 200", rec.Code)
+	}
+
+	// The owner's token is not scoped: it still opens any device.
+	req = httptest.NewRequest(http.MethodGet, "/map?device=karim-van&token=owner-token", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner token map page status = %d, want 200", rec.Code)
+	}
+}
