@@ -10,6 +10,10 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	// The fleet calendar has to resolve inside the deployed image, which is alpine without
+	// the tzdata package. Without this the Asia/Riyadh lookup fails, silently falls back to
+	// UTC, and every report cuts its days at the wrong midnight.
+	_ "time/tzdata"
 
 	"github.com/karim/tracker/internal/protocol"
 	"github.com/karim/tracker/internal/server"

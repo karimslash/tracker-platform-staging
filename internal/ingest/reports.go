@@ -138,17 +138,17 @@ func (s *Server) dailyReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"device":     ref,
-		"plate":      d.Plate,
-		"demo":       d.Demo,
-		"from":       from.Format("2006-01-02"),
-		"to":         to.Format("2006-01-02"),
-		"timezone":   loc.String(),
-		"days":       rows,
-		"total_m":    total.DistanceM,
-		"points":     total.Points,
-		"gaps":       total.Gaps,
-		"gap_second": total.GapSeconds,
+		"device":      ref,
+		"plate":       d.Plate,
+		"demo":        d.Demo,
+		"from":        from.Format("2006-01-02"),
+		"to":          to.Format("2006-01-02"),
+		"timezone":    loc.String(),
+		"days":        rows,
+		"total_m":     total.DistanceM,
+		"points":      total.Points,
+		"gaps":        total.Gaps,
+		"gap_seconds": total.GapSeconds,
 	})
 }
 
