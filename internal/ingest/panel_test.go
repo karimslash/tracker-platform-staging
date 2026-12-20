@@ -504,6 +504,10 @@ func TestPanelHasARealAdminScreen(t *testing.T) {
 			t.Fatalf("the reports screen is missing %s", want)
 		}
 	}
+	// Report clock times are the fleet's, not the reader's browser clock.
+	if !strings.Contains(page, "function fleetClock(") || !strings.Contains(page, "timeZone: tz") {
+		t.Fatal("the report does not format its clock times in the fleet timezone")
+	}
 	if strings.Contains(page, "لا يوجد تقرير جاهز بعد") {
 		t.Fatal("the reports placeholder is still in the page")
 	}

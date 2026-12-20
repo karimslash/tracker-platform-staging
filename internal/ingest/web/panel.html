@@ -499,7 +499,7 @@
         <p class="fine">التواريخ بصيغة سنة-شهر-يوم، واليوم يُحسب بتوقيت الرياض.</p>
         <div class="form-msg hidden" id="repMsg"></div>
         <div class="scroll"><table id="repTable" class="hidden">
-          <thead><tr><th>اليوم</th><th>المسافة</th><th>الإشارات</th><th>الانقطاعات</th><th>أول إشارة</th><th>آخر إشارة</th></tr></thead>
+          <thead><tr><th>اليوم</th><th>المسافة</th><th>الإشارات</th><th>الانقطاعات</th><th>أول إشارة (بتوقيت الرياض)</th><th>آخر إشارة</th></tr></thead>
           <tbody id="repBody"></tbody>
         </table></div>
         <div class="empty hidden" id="repEmpty"></div>
@@ -813,6 +813,20 @@ function lastSeenText(d) {
 function fmtClock(iso) {
   const d = new Date(iso);
   return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+
+// The report cuts its days in the fleet's timezone, so it has to show its clock times in that
+// same timezone. Formatting them with the reader's browser clock put 23:00 on a row that starts
+// at midnight in Riyadh, which reads like the day began the evening before.
+function fleetClock(iso, tz) {
+  if (!iso) return "—";
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false
+    }).format(new Date(iso));
+  } catch (e) {
+    return fmtClock(iso);
+  }
 }
 
 /* ---------- devices ---------- */
@@ -1562,8 +1576,8 @@ function renderReport(data) {
       km(d.distance_m),
       String(d.points),
       d.gaps ? d.gaps + " (" + Math.round(d.gap_seconds / 60) + " دقيقة)" : "لا يوجد",
-      d.first_at ? fmtClock(d.first_at) : "—",
-      d.last_at ? fmtClock(d.last_at) : "—"
+      fleetClock(d.first_at, data.timezone),
+      fleetClock(d.last_at, data.timezone)
     ];
     cells.forEach(t => { const td = document.createElement("td"); td.textContent = t; tr.appendChild(td); });
     body.appendChild(tr);
