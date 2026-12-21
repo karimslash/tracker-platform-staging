@@ -1259,6 +1259,30 @@ async function fillAlertCompanies() {
   } catch (e) { /* the alerts read below says what failed */ }
 }
 
+// The tab refreshes itself while it is open. A dispatcher watching this screen should not have
+// to press تحديث to learn that a truck just left the depot, and a silent screen reads as a dead
+// one. It stops when the tab is hidden or another view is shown, so a background tab costs
+// nothing.
+const ALERTS_REFRESH_MS = 25000;
+let alertsTimer = null;
+
+function startAlertsRefresh() {
+  stopAlertsRefresh();
+  alertsTimer = setInterval(() => {
+    if (document.hidden) return;
+    const view = $("view-alerts");
+    if (!view || view.classList.contains("hidden")) return;
+    loadAlerts();
+  }, ALERTS_REFRESH_MS);
+}
+
+function stopAlertsRefresh() {
+  if (alertsTimer) {
+    clearInterval(alertsTimer);
+    alertsTimer = null;
+  }
+}
+
 async function loadAlerts() {
   const list = $("alertsList");
   list.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
@@ -1525,6 +1549,7 @@ async function submitZone(ev) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { msg($("zoneMsg"), data.error || "تعذّر حفظ المنطقة", "err"); return; }
     $("znName").value = "";
+    msg($("zoneMsg"), "");
     toast("ok", "أُضيفت المنطقة");
     await loadAlerts();
   } catch (e) {
@@ -2271,7 +2296,12 @@ function showView(name) {
   if (known === "dashboard") { loadHealth(); renderDashboard(); }
   if (known === "admin") loadAdmin();
   if (known === "reports") loadReport();
-  if (known === "alerts") loadAlerts();
+  if (known === "alerts") {
+    loadAlerts();
+    startAlertsRefresh();
+  } else {
+    stopAlertsRefresh();
+  }
 }
 function route() {
   const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "");
