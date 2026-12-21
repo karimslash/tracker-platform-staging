@@ -88,3 +88,19 @@ func (l *Lazy) Alerts(ctx context.Context, company string, limit int) ([]Alert, 
 	}
 	return s.Alerts(ctx, company, limit)
 }
+
+func (l *Lazy) MarkSeen(ctx context.Context, company string, id int64, devices []string) (bool, error) {
+	s, err := l.get()
+	if err != nil {
+		return false, err
+	}
+	return s.MarkSeen(ctx, company, id, devices)
+}
+
+func (l *Lazy) MarkAllSeen(ctx context.Context, company string, devices []string) (int64, error) {
+	s, err := l.get()
+	if err != nil {
+		return 0, err
+	}
+	return s.MarkAllSeen(ctx, company, devices)
+}

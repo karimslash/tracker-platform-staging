@@ -299,14 +299,107 @@ func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// An alert about a device the caller cannot see is not theirs to read, even inside their
-	// own company: the same scope rule the rest of the panel follows.
+	// own company: the same scope rule the rest of the panel follows. The plate travels with
+	// the row so the screen can name the vehicle without a second request per line.
 	visible := make([]alert.Alert, 0, len(list))
 	for _, a := range list {
 		d, ok := s.Reg.Get(a.Device)
 		if !ok || !visibleDevice(u, d) {
 			continue
 		}
+		a.Plate = d.Plate
 		visible = append(visible, a)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"alerts": visible})
+	unseen := 0
+	for _, a := range visible {
+		if !a.Seen {
+			unseen++
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"alerts": visible, "unseen": unseen})
+}
+
+// visibleDevices is the set of device keys this caller may see, in the shape the alert store
+// takes. It is what keeps "mark as seen" inside the scope the list already obeys: the store
+// refuses an alert about a device that is not in this set.
+func (s *Server) visibleDevices(u *auth.User) []string {
+	out := make([]string, 0, 8)
+	for _, d := range s.Reg.All() {
+		if k := d.Key(); k != "" && visibleDevice(u, d) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// markAlertSeen records that one alert has been read. It is the company's answer, not one
+// person's: the schema carries a single flag per alert.
+func (s *Server) markAlertSeen(w http.ResponseWriter, r *http.Request) {
+	u, _ := s.caller(r)
+	if u == nil {
+		writeAuth(w)
+		return
+	}
+	if !u.Can(auth.CapPositions) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "لا تملك صلاحية تعديل التنبيهات"})
+		return
+	}
+	store, ok := s.zonesStore()
+	if !ok {
+		s.notReady(w)
+		return
+	}
+	company := callerCompany(u, r)
+	if company == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "حدّد الشركة"})
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "تنبيه غير صالح"})
+		return
+	}
+	found, err := store.MarkSeen(r.Context(), company, id, s.visibleDevices(u))
+	if err != nil {
+		s.Log.Error("mark alert seen", "err", err, "id", id)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "تعذّر تحديث التنبيه"})
+		return
+	}
+	if !found {
+		// The same answer for "no such alert" and "not yours".
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "تنبيه غير موجود"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "seen": true})
+}
+
+// markAllAlertsSeen clears the unseen list for the devices this caller may see, and reports
+// how many rows actually changed, so the screen can say what it did instead of assuming.
+func (s *Server) markAllAlertsSeen(w http.ResponseWriter, r *http.Request) {
+	u, _ := s.caller(r)
+	if u == nil {
+		writeAuth(w)
+		return
+	}
+	if !u.Can(auth.CapPositions) {
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "لا تملك صلاحية تعديل التنبيهات"})
+		return
+	}
+	store, ok := s.zonesStore()
+	if !ok {
+		s.notReady(w)
+		return
+	}
+	company := callerCompany(u, r)
+	if company == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "حدّد الشركة"})
+		return
+	}
+	n, err := store.MarkAllSeen(r.Context(), company, s.visibleDevices(u))
+	if err != nil {
+		s.Log.Error("mark all alerts seen", "err", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "تعذّر تحديث التنبيهات"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"updated": n})
 }

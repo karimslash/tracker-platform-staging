@@ -94,7 +94,7 @@ func (p *PG) Alerts(ctx context.Context, company string, limit int) ([]Alert, er
 		limit = 100
 	}
 	rows, err := p.db.QueryContext(ctx,
-		`SELECT id, company_id, device_id, kind, COALESCE(zone_id,''), COALESCE(zone_name,''), at, lat, lon
+		`SELECT id, company_id, device_id, kind, COALESCE(zone_id,''), COALESCE(zone_name,''), at, lat, lon, seen
 		 FROM alerts WHERE company_id = $1 ORDER BY at DESC, id DESC LIMIT $2`, company, limit)
 	if err != nil {
 		return nil, fmt.Errorf("alert: alerts: %w", err)
@@ -104,11 +104,41 @@ func (p *PG) Alerts(ctx context.Context, company string, limit int) ([]Alert, er
 	for rows.Next() {
 		var a Alert
 		var at time.Time
-		if err := rows.Scan(&a.ID, &a.Company, &a.Device, &a.Kind, &a.ZoneID, &a.ZoneName, &at, &a.Lat, &a.Lon); err != nil {
+		if err := rows.Scan(&a.ID, &a.Company, &a.Device, &a.Kind, &a.ZoneID, &a.ZoneName, &at, &a.Lat, &a.Lon, &a.Seen); err != nil {
 			return nil, fmt.Errorf("alert: scan alert: %w", err)
 		}
 		a.At = at.UTC()
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+func (p *PG) MarkSeen(ctx context.Context, company string, id int64, devices []string) (bool, error) {
+	// The device set sits in the WHERE clause rather than in a check before the update: the
+	// database refuses the row instead of relying on the handler to have remembered the scope.
+	res, err := p.db.ExecContext(ctx,
+		`UPDATE alerts SET seen = true
+		 WHERE company_id = $1 AND id = $2 AND device_id = ANY($3)`, company, id, devices)
+	if err != nil {
+		return false, fmt.Errorf("alert: mark seen: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("alert: mark seen: %w", err)
+	}
+	return n > 0, nil
+}
+
+func (p *PG) MarkAllSeen(ctx context.Context, company string, devices []string) (int64, error) {
+	res, err := p.db.ExecContext(ctx,
+		`UPDATE alerts SET seen = true
+		 WHERE company_id = $1 AND device_id = ANY($2) AND NOT seen`, company, devices)
+	if err != nil {
+		return 0, fmt.Errorf("alert: mark all seen: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("alert: mark all seen: %w", err)
+	}
+	return n, nil
 }

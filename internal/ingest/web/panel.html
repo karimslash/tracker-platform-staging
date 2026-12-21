@@ -280,11 +280,36 @@
   @media (prefers-reduced-motion:reduce){
     *,*::before,*::after{animation:none !important;transition:none !important}
   }
+  /* alerts: the badge carries what happened, the row carries which vehicle and where, and
+     only an unread row is tinted, so a long list still reads as a list rather than a wall. */
+  .badge.enter{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+  .badge.exit{background:var(--warn-soft);color:var(--warn);border-color:transparent}
+  .unread-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:0 0 auto}
+  .row.unread{background:color-mix(in srgb,var(--accent-soft) 38%,transparent)}
+  /* A date and a clock are read left to right even on an Arabic page: without this the two
+     number groups swap and 21/12 reads as the 12th of the 21st. */
+  .row .when{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;direction:ltr}
+  .row .coords{direction:ltr;unicode-bidi:isolate}
+  .zone-form{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+  .zone-form .admin-grid{grid-template-columns:repeat(3,minmax(180px,1fr))}
+  @media (max-width:700px){.zone-form .admin-grid{grid-template-columns:1fr}}
+  .toolbar .check-cell{flex:0 0 auto}
+  .check input{accent-color:var(--accent)}
+  [data-theme="dark"] .check input{color-scheme:dark}
+
   /* administration */
   .admin-form { padding: 2px 2px 0; }
   .admin-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; }
   .admin-grid label { display:block; font-size:12.5px; color:var(--muted); margin-bottom:6px; }
   .admin-grid input, .admin-grid select { width:100%; box-sizing:border-box; }
+  /* The forms inside .admin-grid fell back to the browser's own inputs, which read as white
+     boxes on the dark theme. Same surface and border as every other field in the product. */
+  .admin-grid input:not([type="checkbox"]):not([type="radio"]){
+    padding:11px 12px;border-radius:var(--radius-sm);border:1px solid var(--line-strong);
+    background:var(--surface-2);color:var(--ink);font:inherit;font-size:14px}
+  .admin-grid input:not([type="checkbox"]):not([type="radio"]):focus{
+    outline:none;border-color:var(--accent);
+    box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
   .field-label { display:block; font-size:12.5px; color:var(--muted); margin:12px 0 6px; }
   .checklist { display:flex; flex-wrap:wrap; gap:8px; }
   .check { display:inline-flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; cursor:pointer; font-size:13px; }
@@ -516,12 +541,86 @@
 
     <!-- alerts -->
     <section id="view-alerts" class="view hidden">
-      <div class="page-head"><div><h2>التنبيهات</h2><p>لم تُبنَ بعد</p></div></div>
-      <div class="card">
-        <div class="empty">
-          <div class="big">لا توجد قاعدة تنبيه واحدة تعمل اليوم</div>
-          ما ستحتويه: تجاوز سرعة، خروج من منطقة، انقطاع طويل، تشغيل خارج الدوام، وسجل لكل تنبيه مع من رآه ومتى.
+      <div class="page-head">
+        <div><h2>التنبيهات</h2><p id="alertsSub">دخول المركبات وخروجها من المناطق المرسومة</p></div>
+        <div class="toolbar" style="margin:0">
+          <button class="btn ghost" id="alertsSeenAll" type="button">تعليم الكل كمقروء</button>
+          <button class="btn ghost" id="alertsReload" type="button">تحديث</button>
         </div>
+      </div>
+
+      <div class="kpis">
+        <div class="kpi"><span class="label">غير مقروء</span><span class="value num" id="alKpiUnread">0</span></div>
+        <div class="kpi"><span class="label">آخر ٢٤ ساعة</span><span class="value num" id="alKpiDay">0</span></div>
+        <div class="kpi"><span class="label">في السجل</span><span class="value num" id="alKpiTotal">0</span></div>
+      </div>
+
+      <div class="card" style="margin-top:14px">
+        <div class="toolbar">
+          <div class="grow hidden" id="alCompanyWrap" style="max-width:240px">
+            <label for="alCompany">الشركة</label>
+            <select id="alCompany"></select>
+          </div>
+          <div class="grow">
+            <label for="alDevice">الجهاز</label>
+            <select id="alDevice"><option value="">كل الأجهزة</option></select>
+          </div>
+          <div class="grow" style="max-width:220px">
+            <label for="alKind">النوع</label>
+            <select id="alKind">
+              <option value="">الكل</option>
+              <option value="zone_enter">دخول منطقة</option>
+              <option value="zone_exit">خروج من منطقة</option>
+            </select>
+          </div>
+          <div class="check-cell">
+            <span class="field-label">&nbsp;</span>
+            <label class="check"><input type="checkbox" id="alUnread"> غير المقروء فقط</label>
+          </div>
+        </div>
+        <div class="form-msg hidden" id="alertsMsg"></div>
+        <div class="rows" id="alertsList"></div>
+        <div class="empty hidden" id="alertsEmpty"></div>
+        <p class="fine" id="alertsNote" style="margin-top:10px"></p>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>المناطق</h3><span class="hint">التنبيه يُكتب عندما تدخل مركبة منطقة أو تخرج منها</span></div>
+        <div class="rows" id="zonesList"></div>
+        <div class="empty hidden" id="zonesEmpty"></div>
+        <form id="zoneForm" class="admin-form zone-form" novalidate>
+          <div class="admin-grid">
+            <div>
+              <label for="znName">اسم المنطقة</label>
+              <input id="znName" autocomplete="off" placeholder="المستودع" required>
+            </div>
+            <div>
+              <label for="znDevice">مركز من آخر موقع جهاز</label>
+              <select id="znDevice"></select>
+            </div>
+            <div>
+              <span class="field-label">&nbsp;</span>
+              <button class="btn ghost" id="znPick" type="button">استخدم آخر موقع</button>
+            </div>
+            <div>
+              <label for="znLat">خط العرض</label>
+              <input id="znLat" inputmode="decimal" autocomplete="off" placeholder="30.100000">
+            </div>
+            <div>
+              <label for="znLon">خط الطول</label>
+              <input id="znLon" inputmode="decimal" autocomplete="off" placeholder="31.100000">
+            </div>
+            <div>
+              <label for="znRadius">نصف القطر (متر)</label>
+              <input id="znRadius" inputmode="numeric" autocomplete="off" value="300">
+            </div>
+          </div>
+          <div class="form-msg hidden" id="zoneMsg"></div>
+          <div class="toolbar" style="margin-top:10px">
+            <button class="btn" id="zoneSave" type="submit">أضف منطقة</button>
+            <span class="fine">الدوائر فقط من هنا. المناطق المضلّعة تُضاف من الواجهة البرمجية.</span>
+          </div>
+        </form>
       </div>
     </section>
 
@@ -918,7 +1017,7 @@ async function loadDevices() {
 }
 
 function fillDeviceSelects() {
-  ["tripDevice", "mapDevice"].forEach(id => {
+  ["tripDevice", "mapDevice", "znDevice"].forEach(id => {
     const sel = $(id);
     const keep = sel.value;
     sel.innerHTML = "";
@@ -1106,6 +1205,346 @@ async function loadTrips() {
 
 /* ---------- map ---------- */
 function mapSrc(dev) { return "/map?embed=1&device=" + encodeURIComponent(dev); }
+
+/* ---------- alerts ---------- */
+// The screen reads two things and says so plainly: the alerts that exist, and the zones they
+// come from. A tab that shows an empty list because no zone was ever drawn would read as a
+// broken screen rather than an unconfigured one, so the zones sit on the same page.
+let alerts = [], alertZones = [];
+
+function kindLabel(kind) { return kind === "zone_enter" ? "دخول منطقة" : "خروج من منطقة"; }
+function kindClass(kind) { return kind === "zone_enter" ? "enter" : "exit"; }
+
+function fmtStamp(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return String(d.getDate()).padStart(2, "0") + "/" + String(d.getMonth() + 1).padStart(2, "0") +
+    " · " + fmtClock(iso);
+}
+
+// An administrator belongs to no company, so the screen has to ask which one: the same rule
+// the server applies, where a request with no company and no name gets nothing rather than
+// everything.
+let alertCompanies = null;
+
+function pickedCompany() {
+  const wrap = $("alCompanyWrap");
+  if (!wrap || wrap.classList.contains("hidden")) return "";
+  return $("alCompany").value || "";
+}
+
+function companyQuery(sep) {
+  const c = pickedCompany();
+  return c ? sep + "company=" + encodeURIComponent(c) : "";
+}
+
+async function fillAlertCompanies() {
+  if (!me || me.company || alertCompanies) return;
+  try {
+    const res = await call("/api/admin/data");
+    if (!res.ok) return;
+    const data = await res.json();
+    alertCompanies = (data.companies || []).map(c => ({ id: c.id, name: c.name || c.id }));
+    const sel = $("alCompany");
+    const keep = sel.value;
+    sel.innerHTML = "";
+    alertCompanies.forEach(c => {
+      const o = document.createElement("option");
+      o.value = c.id;
+      o.textContent = c.name;
+      sel.appendChild(o);
+    });
+    if (keep) sel.value = keep;
+    show($("alCompanyWrap"), alertCompanies.length > 0);
+  } catch (e) { /* the alerts read below says what failed */ }
+}
+
+async function loadAlerts() {
+  const list = $("alertsList");
+  list.innerHTML = '<div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>';
+  show($("alertsEmpty"), false);
+  let zonesFailed = false;
+  try {
+    await fillAlertCompanies();
+    const [aRes, zRes] = await Promise.all([
+      call("/api/alerts?limit=200" + companyQuery("&")),
+      call("/api/zones" + companyQuery("?"))
+    ]);
+    if (aRes.status === 401) { renderAuth(); return; }
+    if (!aRes.ok) {
+      list.innerHTML = "";
+      msg($("alertsMsg"), "تعذّر جلب التنبيهات (" + aRes.status + ").", "err");
+      return;
+    }
+    const data = await aRes.json();
+    alerts = data.alerts || [];
+    show($("alertsMsg"), false);
+    if (zRes.ok) {
+      const z = await zRes.json();
+      alertZones = z.zones || [];
+    } else {
+      zonesFailed = true;
+      alertZones = [];
+    }
+  } catch (e) {
+    list.innerHTML = "";
+    msg($("alertsMsg"), "لا أصل إلى الخدمة الآن. سأعيد المحاولة.", "err");
+    scheduleRetry(8);
+    return;
+  }
+  fillAlertDevices();
+  renderAlerts();
+  renderZones(zonesFailed);
+}
+
+function fillAlertDevices() {
+  const sel = $("alDevice");
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">كل الأجهزة</option>';
+  devices.forEach(d => {
+    const o = document.createElement("option");
+    o.value = d.id;
+    o.textContent = d.plate ? d.id + " — " + d.plate : d.id;
+    sel.appendChild(o);
+  });
+  if (keep && [...sel.options].some(o => o.value === keep)) sel.value = keep;
+}
+
+function filteredAlerts() {
+  const dev = $("alDevice").value;
+  const kind = $("alKind").value;
+  const unread = $("alUnread").checked;
+  return alerts.filter(a => (!dev || a.device === dev) && (!kind || a.kind === kind) && (!unread || !a.seen));
+}
+
+function alertRow(a) {
+  const row = document.createElement("div");
+  row.className = "row" + (a.seen ? "" : " unread");
+  const main = document.createElement("div");
+  main.className = "main";
+  const name = document.createElement("div");
+  name.className = "name";
+  if (!a.seen) {
+    const dot = document.createElement("span");
+    dot.className = "unread-dot";
+    name.appendChild(dot);
+  }
+  const veh = document.createElement("span");
+  veh.textContent = a.plate || a.device;
+  name.appendChild(veh);
+  const badge = document.createElement("span");
+  badge.className = "badge " + kindClass(a.kind);
+  badge.textContent = kindLabel(a.kind);
+  name.appendChild(badge);
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = [a.zone_name || "منطقة محذوفة", a.plate ? a.device : ""].filter(Boolean).join(" · ");
+  main.appendChild(name);
+  main.appendChild(meta);
+
+  const side = document.createElement("div");
+  side.className = "side";
+  const when = document.createElement("span");
+  when.className = "when";
+  when.textContent = fmtStamp(a.at);
+  side.appendChild(when);
+  if (!a.seen) {
+    const btn = document.createElement("button");
+    btn.className = "link-btn";
+    btn.type = "button";
+    btn.textContent = "تم";
+    btn.title = "تعليم هذا التنبيه كمقروء";
+    btn.addEventListener("click", () => markAlertSeen(a, btn));
+    side.appendChild(btn);
+  }
+  const map = document.createElement("a");
+  map.href = "#/map?device=" + encodeURIComponent(a.device);
+  map.textContent = "الخريطة";
+  side.appendChild(map);
+
+  row.appendChild(main);
+  row.appendChild(side);
+  return row;
+}
+
+function renderAlerts() {
+  const box = $("alertsList");
+  const rows = filteredAlerts();
+  const unseen = alerts.filter(a => !a.seen).length;
+  const dayAgo = Date.now() - 86400000;
+  const recent = alerts.filter(a => new Date(a.at).getTime() >= dayAgo).length;
+  $("alKpiUnread").textContent = unseen;
+  $("alKpiDay").textContent = recent;
+  $("alKpiTotal").textContent = alerts.length;
+  $("alertsSub").textContent = alerts.length
+    ? (unseen ? unseen + " غير مقروء من " + alerts.length + " تنبيه" : "كل التنبيهات مقروءة")
+    : "دخول المركبات وخروجها من المناطق المرسومة";
+
+  box.innerHTML = "";
+  rows.forEach(a => box.appendChild(alertRow(a)));
+  show($("alertsEmpty"), rows.length === 0);
+  if (!rows.length) {
+    $("alertsEmpty").innerHTML = alertZones.length
+      ? '<div class="big">لا تنبيه يطابق هذا الاختيار</div>التنبيه يُكتب لحظة دخول مركبة منطقة أو خروجها منها.'
+      : '<div class="big">لا منطقة مرسومة بعد</div>أضف منطقة أسفل الصفحة، وأول مركبة تدخلها ستظهر هنا كتنبيه.';
+  }
+  $("alertsNote").textContent = alerts.length
+    ? "آخر " + alerts.length + " تنبيه · التاريخ والوقت بتوقيت جهازك"
+    : "";
+}
+
+async function markAlertSeen(a, btn) {
+  btn.disabled = true;
+  try {
+    const res = await call("/api/alerts/" + a.id + "/seen" + companyQuery("?"), { method: "POST", body: "{}" });
+    if (!res.ok) {
+      toast("err", "تعذّر تعليم التنبيه كمقروء");
+      btn.disabled = false;
+      return;
+    }
+    a.seen = true;
+    renderAlerts();
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
+    btn.disabled = false;
+  }
+}
+
+async function markAllAlertsSeen() {
+  const btn = $("alertsSeenAll");
+  busy(btn, true);
+  try {
+    const res = await call("/api/alerts/seen" + companyQuery("?"), { method: "POST", body: "{}" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { toast("err", data.error || "تعذّر تعليم التنبيهات"); return; }
+    alerts.forEach(a => { a.seen = true; });
+    renderAlerts();
+    toast("ok", data.updated ? "تم تعليم " + data.updated + " تنبيه كمقروء" : "لا جديد لتعليمه");
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
+  } finally { busy(btn, false); }
+}
+
+function renderZones(failed) {
+  const box = $("zonesList");
+  const canManage = ((me && me.capabilities) || []).includes("devices.manage");
+  box.innerHTML = "";
+  alertZones.forEach(z => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const main = document.createElement("div");
+    main.className = "main";
+    const name = document.createElement("div");
+    name.className = "name";
+    const label = document.createElement("span");
+    label.textContent = z.name;
+    name.appendChild(label);
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.textContent = z.kind === "circle"
+      ? "دائرة · " + Math.round(z.radius_m) + " م"
+      : "مضلّع · " + ((z.ring || []).length) + " نقطة";
+    name.appendChild(badge);
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    if (z.kind === "circle") {
+      meta.appendChild(document.createTextNode("المركز "));
+      const coords = document.createElement("span");
+      coords.className = "coords";
+      coords.textContent = Number(z.center.lat).toFixed(4) + ", " + Number(z.center.lon).toFixed(4);
+      meta.appendChild(coords);
+    } else {
+      meta.textContent = "رُسمت من الواجهة البرمجية";
+    }
+    main.appendChild(name);
+    main.appendChild(meta);
+    row.appendChild(main);
+    if (canManage) {
+      const side = document.createElement("div");
+      side.className = "side";
+      const del = document.createElement("button");
+      del.className = "link-btn";
+      del.type = "button";
+      del.textContent = "حذف";
+      del.addEventListener("click", () => deleteZone(z, del));
+      side.appendChild(del);
+      row.appendChild(side);
+    }
+    box.appendChild(row);
+  });
+  show($("zonesEmpty"), alertZones.length === 0);
+  if (!alertZones.length) {
+    $("zonesEmpty").innerHTML = failed
+      ? '<div class="big">تعذّر جلب المناطق</div>التنبيه لا يُكتب بلا منطقة. أعد المحاولة بعد لحظات.'
+      : '<div class="big">لا منطقة بعد</div>التنبيه لا يُكتب بلا منطقة: أضف دائرة حول المستودع أو موقع العميل.';
+  }
+  show($("zoneForm"), canManage);
+}
+
+async function zoneFromLastPosition() {
+  const dev = $("znDevice").value;
+  if (!dev) { msg($("zoneMsg"), "اختر جهازًا أولًا", "err"); return; }
+  const btn = $("znPick");
+  busy(btn, true);
+  try {
+    const res = await call("/api/positions/latest?limit=1&device=" + encodeURIComponent(dev));
+    if (!res.ok) { msg($("zoneMsg"), "تعذّر قراءة آخر موقع (" + res.status + ")", "err"); return; }
+    const data = await res.json();
+    const p = (data.positions || [])[0];
+    if (!p) { msg($("zoneMsg"), "هذا الجهاز لم يرسل موقعًا بعد", "err"); return; }
+    $("znLat").value = p.Lat.toFixed(6);
+    $("znLon").value = p.Lon.toFixed(6);
+    msg($("zoneMsg"), "أُخذ المركز من آخر موقع أرسله الجهاز", "ok");
+  } catch (e) {
+    msg($("zoneMsg"), "لا أصل إلى الخدمة الآن", "err");
+  } finally { busy(btn, false); }
+}
+
+async function submitZone(ev) {
+  ev.preventDefault();
+  const name = $("znName").value.trim();
+  const lat = parseFloat($("znLat").value);
+  const lon = parseFloat($("znLon").value);
+  const radius = parseFloat($("znRadius").value);
+  if (!name) { msg($("zoneMsg"), "اكتب اسمًا للمنطقة", "err"); return; }
+  if (!isFinite(lat) || !isFinite(lon)) {
+    msg($("zoneMsg"), "حدّد المركز: استخدم آخر موقع لجهاز أو اكتب الإحداثيات", "err");
+    return;
+  }
+  if (!isFinite(radius) || radius < 50 || radius > 50000) {
+    msg($("zoneMsg"), "نصف القطر بين ٥٠ و٥٠٠٠٠ متر", "err");
+    return;
+  }
+  const btn = $("zoneSave");
+  busy(btn, true);
+  try {
+    const res = await call("/api/zones" + companyQuery("?"), {
+      method: "POST",
+      body: JSON.stringify({ name: name, kind: "circle", lat: lat, lon: lon, radius_m: radius })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { msg($("zoneMsg"), data.error || "تعذّر حفظ المنطقة", "err"); return; }
+    $("znName").value = "";
+    toast("ok", "أُضيفت المنطقة");
+    await loadAlerts();
+  } catch (e) {
+    msg($("zoneMsg"), "لا أصل إلى الخدمة الآن", "err");
+  } finally { busy(btn, false); }
+}
+
+async function deleteZone(z, btn) {
+  if (!confirm("حذف المنطقة «" + z.name + "»؟ التنبيهات المسجّلة تبقى في السجل.")) return;
+  btn.disabled = true;
+  try {
+    const res = await call("/api/zones/" + encodeURIComponent(z.id) + companyQuery("?"), { method: "DELETE" });
+    if (!res.ok) { toast("err", "تعذّر حذف المنطقة"); btn.disabled = false; return; }
+    toast("ok", "حُذفت المنطقة");
+    await loadAlerts();
+  } catch (e) {
+    toast("err", "لا أصل إلى الخدمة الآن");
+    btn.disabled = false;
+  }
+}
 
 
 /* ---------- administration ---------- */
@@ -1832,6 +2271,7 @@ function showView(name) {
   if (known === "dashboard") { loadHealth(); renderDashboard(); }
   if (known === "admin") loadAdmin();
   if (known === "reports") loadReport();
+  if (known === "alerts") loadAlerts();
 }
 function route() {
   const raw = (location.hash || "#/dashboard").replace(/^#\/?/, "");
@@ -1857,6 +2297,14 @@ $("billCompany").addEventListener("change", () => loadBilling($("billCompany").v
 $("repRun").addEventListener("click", loadReport);
 $("repCsv").addEventListener("click", downloadReportCSV);
 $("repDevice").addEventListener("change", loadReport);
+$("alertsReload").addEventListener("click", loadAlerts);
+$("alertsSeenAll").addEventListener("click", markAllAlertsSeen);
+$("alCompany").addEventListener("change", loadAlerts);
+$("alDevice").addEventListener("change", renderAlerts);
+$("alKind").addEventListener("change", renderAlerts);
+$("alUnread").addEventListener("change", renderAlerts);
+$("zoneForm").addEventListener("submit", submitZone);
+$("znPick").addEventListener("click", zoneFromLastPosition);
 $("loginBtn").addEventListener("click", async () => {
   const btn = $("loginBtn");
   busy(btn, true);
@@ -1912,6 +2360,7 @@ async function refreshAll() {
   await loadDevices();
   await loadHealth();
   if ((location.hash || "").includes("trips")) loadTrips();
+  if ((location.hash || "").includes("alerts")) loadAlerts();
 }
 
 (async () => {

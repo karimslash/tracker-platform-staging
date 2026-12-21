@@ -138,3 +138,65 @@ func TestMemoryStoreAlertsAreNewestFirstAndScoped(t *testing.T) {
 		t.Fatal("alerts are oldest first; the screen reads newest first")
 	}
 }
+
+// Seen is a company's shared answer, and marking it is scoped twice: by company, and by the
+// devices the caller may see. Both are checked here because both are invisible until someone
+// in the wrong scope clears an alert that was not theirs.
+func TestMemoryMarkSeenIsScopedByCompanyAndDevice(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemory()
+	_ = m.SaveAlert(ctx, Alert{Company: "karim", Device: "dev-1", Kind: KindEnter}) // id 1
+	_ = m.SaveAlert(ctx, Alert{Company: "karim", Device: "dev-2", Kind: KindEnter}) // id 2
+	_ = m.SaveAlert(ctx, Alert{Company: "other", Device: "dev-1", Kind: KindEnter}) // id 3
+
+	if ok, _ := m.MarkSeen(ctx, "karim", 3, []string{"dev-1"}); ok {
+		t.Fatal("another company's alert was marked through the karim scope")
+	}
+	if ok, _ := m.MarkSeen(ctx, "karim", 1, []string{"dev-2"}); ok {
+		t.Fatal("an alert was marked for a device outside the caller's set")
+	}
+	if ok, _ := m.MarkSeen(ctx, "karim", 1, nil); ok {
+		t.Fatal("an empty device set marked an alert; it must match nothing")
+	}
+	if ok, _ := m.MarkSeen(ctx, "karim", 1, []string{"dev-1"}); !ok {
+		t.Fatal("marking the caller's own alert failed")
+	}
+	if ok, _ := m.MarkSeen(ctx, "karim", 1, []string{"dev-1"}); !ok {
+		t.Fatal("marking an already-seen alert must still answer yes, not 'not found'")
+	}
+
+	karim, _ := m.Alerts(ctx, "karim", 10)
+	for _, a := range karim {
+		if a.ID == 1 && !a.Seen {
+			t.Fatal("the alert the caller marked is not seen")
+		}
+		if a.ID == 2 && a.Seen {
+			t.Fatal("an alert for a device outside the set was marked")
+		}
+	}
+	other, _ := m.Alerts(ctx, "other", 10)
+	if len(other) != 1 || other[0].Seen {
+		t.Fatalf("another company's alert changed: %+v", other)
+	}
+}
+
+func TestMemoryMarkAllSeenCountsWhatChanged(t *testing.T) {
+	ctx := context.Background()
+	m := NewMemory()
+	_ = m.SaveAlert(ctx, Alert{Company: "karim", Device: "dev-1", Kind: KindEnter})
+	_ = m.SaveAlert(ctx, Alert{Company: "karim", Device: "dev-1", Kind: KindExit})
+	_ = m.SaveAlert(ctx, Alert{Company: "karim", Device: "dev-2", Kind: KindEnter})
+
+	if n, _ := m.MarkAllSeen(ctx, "karim", []string{"dev-1"}); n != 2 {
+		t.Fatalf("marked %d alerts, want 2", n)
+	}
+	if n, _ := m.MarkAllSeen(ctx, "karim", []string{"dev-1"}); n != 0 {
+		t.Fatalf("a second pass marked %d rows, want 0", n)
+	}
+	karim, _ := m.Alerts(ctx, "karim", 10)
+	for _, a := range karim {
+		if a.Device == "dev-2" && a.Seen {
+			t.Fatal("mark all reached a device outside the set")
+		}
+	}
+}

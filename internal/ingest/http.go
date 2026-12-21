@@ -190,6 +190,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/zones", s.createZone)
 	mux.HandleFunc("DELETE /api/zones/{id}", s.deleteZone)
 	mux.HandleFunc("GET /api/alerts", s.listAlerts)
+	mux.HandleFunc("POST /api/alerts/seen", s.markAllAlertsSeen)
+	mux.HandleFunc("POST /api/alerts/{id}/seen", s.markAlertSeen)
 	mux.HandleFunc("/api/trips", s.trips)
 	mux.HandleFunc("/map", s.mapPage)
 	mux.HandleFunc("/", s.page)

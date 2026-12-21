@@ -32,6 +32,13 @@ type Alert struct {
 	At       time.Time `json:"at"`
 	Lat      float64   `json:"lat"`
 	Lon      float64   `json:"lon"`
+	// Seen is the company's shared answer, not one person's: the schema has one flag per
+	// alert, so whoever clears it clears it for the shift. Per-person receipts would need a
+	// second table, and until one exists the screen says "seen" rather than "seen by".
+	Seen bool `json:"seen"`
+	// Plate is filled by the reader from the device registry. It is a display name, not part
+	// of what happened, so it is never stored on the row and never trusted from a request.
+	Plate string `json:"plate,omitempty"`
 }
 
 // Store is what the engine and the screens need from storage. Zones are read per company and
@@ -42,6 +49,13 @@ type Store interface {
 	DeleteZone(ctx context.Context, company, id string) error
 	SaveAlert(ctx context.Context, a Alert) error
 	Alerts(ctx context.Context, company string, limit int) ([]Alert, error)
+	// MarkSeen marks one alert as seen. devices is the set of devices the caller may see: an
+	// alert about a device outside it is not theirs to change, and the answer is the same as
+	// for an alert that does not exist.
+	MarkSeen(ctx context.Context, company string, id int64, devices []string) (bool, error)
+	// MarkAllSeen marks every unseen alert of those devices in the company and reports how
+	// many rows changed.
+	MarkAllSeen(ctx context.Context, company string, devices []string) (int64, error)
 }
 
 // Engine keeps the last state per vehicle and zone and reports changes.
@@ -182,6 +196,47 @@ func (m *Memory) Alerts(_ context.Context, company string, limit int) ([]Alert, 
 		}
 	}
 	return out, nil
+}
+
+func (m *Memory) MarkSeen(_ context.Context, company string, id int64, devices []string) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.alerts {
+		a := &m.alerts[i]
+		if a.ID != id || a.Company != company || !inDevices(devices, a.Device) {
+			continue
+		}
+		a.Seen = true
+		return true, nil
+	}
+	return false, nil
+}
+
+func (m *Memory) MarkAllSeen(_ context.Context, company string, devices []string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for i := range m.alerts {
+		a := &m.alerts[i]
+		if a.Company != company || a.Seen || !inDevices(devices, a.Device) {
+			continue
+		}
+		a.Seen = true
+		n++
+	}
+	return n, nil
+}
+
+// inDevices answers whether a device is inside the set the caller may act on. An empty set
+// matches nothing on purpose: a caller whose visible devices could not be worked out gets no
+// rows, never every row.
+func inDevices(devices []string, id string) bool {
+	for _, d := range devices {
+		if d == id {
+			return true
+		}
+	}
+	return false
 }
 
 // ErrNoZone is returned when a zone is not there, or is not the caller's. The two are one
