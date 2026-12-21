@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"sync"
 	"syscall"
 	"time"
 
@@ -66,6 +67,12 @@ func main() {
 	// write for devices marked demo in the registry - it refuses anything else by name. It is
 	// started only once the registry has been filled from the database, because a writer
 	// started against an empty registry would have nothing to write and would say nothing.
+	// The API server is built further down, but the demo writer starts above it. The mutex is
+	// the seam: the writer asks for the server at each tick, and the server is published once it
+	// exists. A nil read means "not yet", which costs one demo tick and no correctness.
+	var apiMu sync.Mutex
+	var api *ingest.Server
+
 	startDemo := func() {
 		if !demo.Enabled(os.Getenv("DEMO_INGEST")) {
 			return
@@ -79,7 +86,15 @@ func main() {
 			log.Warn("DEMO_INGEST is on but the registry holds no demo devices")
 			return
 		}
-		writer := &demo.Writer{Store: st, Log: log, Devices: devices}
+		writer := &demo.Writer{Store: st, Log: log, Devices: devices,
+			Observe: func(ctx context.Context, d protocol.Device, p protocol.Position) {
+				apiMu.Lock()
+				server := api
+				apiMu.Unlock()
+				if server != nil {
+					server.ObservePosition(ctx, d, p)
+				}
+			}}
 		go writer.Run(ctx)
 		log.Warn("DEMO_INGEST is on: synthetic positions for demo devices only", "devices", len(devices))
 	}
@@ -166,15 +181,18 @@ func main() {
 	loc := fleettz.Load(env("FLEET_TZ", fleettz.Default), log)
 
 	maxAgeDays, _ := strconv.Atoi(env("INGEST_MAX_AGE_DAYS", "30"))
-	api := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts, Devices: devices,
+	server := &ingest.Server{Reg: reg, Store: st, Log: log, Token: token, Auth: accounts, Devices: devices,
 		Zones: zoneStore, Engine: alert.NewEngine(),
 		MaxAge:   time.Duration(maxAgeDays) * 24 * time.Hour,
 		Ready:    func() bool { ok, _ := lazy.Ready(); return ok },
 		GapAfter: trip.DefaultGapAfter,
 		Loc:      loc}
+	apiMu.Lock()
+	api = server
+	apiMu.Unlock()
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           api.Handler(),
+		Handler:           server.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       20 * time.Second,
 		WriteTimeout:      20 * time.Second,

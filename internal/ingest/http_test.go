@@ -427,3 +427,31 @@ func TestMapPageCarriesRetryAndAbsoluteAPIFallback(t *testing.T) {
 		}
 	}
 }
+
+// The newest rows in the fleet usually belong to some other vehicle, so a device filter applied
+// after a small limit found nothing - "this device has not sent a position yet" about a vehicle
+// that had reported seconds before. The zone form asks for exactly one row.
+func TestLatestForOneDeviceSurvivesOtherVehiclesReporting(t *testing.T) {
+	s, _ := newPanelServer(t)
+	h := s.Handler()
+	manager := login(t, h, "manager")
+	now := time.Now()
+	for i := 0; i < 8; i++ {
+		_ = s.Store.SavePosition(t.Context(), protocol.Position{
+			DeviceID: "karim-van", Lat: 30.2, Lon: 31.2, Timestamp: now.Unix() + int64(i),
+		}, protocol.Device{})
+	}
+	rec := get(t, h, "/api/positions/latest?device=karim-phone&limit=1", manager)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("latest = %d %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Positions []protocol.Position `json:"positions"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Positions) != 1 || out.Positions[0].DeviceID != "karim-phone" {
+		t.Fatalf("positions = %+v, want the one position of karim-phone", out.Positions)
+	}
+}

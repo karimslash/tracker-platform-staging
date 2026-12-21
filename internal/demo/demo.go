@@ -159,7 +159,16 @@ type Writer struct {
 	// Devices is the allowlist, taken from the registry at start. Anything not in here is
 	// refused, whatever the caller passes.
 	Devices []protocol.Device
+	// Observe, when set, is called after a position is stored. It is how the demo fleet reaches
+	// the same alert rule a real device does: without it the demo drives all day and produces
+	// no alerts, which reads on the screen as a broken feature rather than a quiet fleet.
+	Observe func(ctx context.Context, d protocol.Device, p protocol.Position)
 }
+
+// spacing is how far apart the demo vehicles sit on the shared route. The route is drawn over
+// time, so a device's place in the list becomes a shift of its clock: without it all six report
+// the same coordinate and the fleet is one dot with six plates on the map.
+const spacing = 40 * time.Second
 
 // WriteOnce writes one position per demo device. It returns the devices it wrote for.
 func (w *Writer) WriteOnce(ctx context.Context) ([]string, error) {
@@ -168,12 +177,12 @@ func (w *Writer) WriteOnce(ctx context.Context) ([]string, error) {
 		now = w.Now
 	}
 	at := now()
-	p := PositionAt(at, w.route())
 	written := make([]string, 0, len(w.Devices))
-	for _, d := range w.Devices {
+	for i, d := range w.Devices {
 		if !IsDemoIMEI(d.IMEI) || !d.Demo {
 			return written, fmt.Errorf("%w: %s", ErrForeignDevice, d.IMEI)
 		}
+		p := PositionAt(at.Add(-time.Duration(i)*spacing), w.route())
 		pos := protocol.Position{
 			Protocol:  RouteLabel,
 			DeviceID:  d.IMEI,
@@ -185,6 +194,9 @@ func (w *Writer) WriteOnce(ctx context.Context) ([]string, error) {
 		}
 		if err := w.Store.SavePosition(ctx, pos, d); err != nil {
 			return written, err
+		}
+		if w.Observe != nil {
+			w.Observe(ctx, d, pos)
 		}
 		written = append(written, d.IMEI)
 	}

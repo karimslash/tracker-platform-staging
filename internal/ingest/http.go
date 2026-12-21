@@ -376,7 +376,21 @@ func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	positions := s.Store.Recent(limit)
+	// Recent returns the newest positions across the fleet, so a device filter applied after a
+	// small limit finds nothing whenever the newest row belongs to another vehicle - "this
+	// device has not sent a position yet" about a device that reported five seconds ago. Ask
+	// for a window wide enough to hold the device, then cut back to the limit asked for.
+	window := limit
+	if r.URL.Query().Get("device") != "" {
+		window = limit * 50
+		if window < 500 {
+			window = 500
+		}
+		if window > 2000 {
+			window = 2000
+		}
+	}
+	positions := s.Store.Recent(window)
 	kept := positions[:0]
 	for _, p := range positions {
 		d, ok := s.Reg.Get(p.DeviceID)
@@ -389,6 +403,9 @@ func (s *Server) latest(w http.ResponseWriter, r *http.Request) {
 		kept = append(kept, p)
 	}
 	positions = kept
+	if len(positions) > limit {
+		positions = positions[:limit]
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"positions": positions})
 }
 

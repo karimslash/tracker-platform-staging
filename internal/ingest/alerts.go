@@ -32,6 +32,13 @@ type cachedZones struct {
 	at    time.Time
 }
 
+// ObservePosition evaluates one position against the company's zones and writes what it caused.
+// It is exported for the demo writer, which feeds positions the same way a report does and has
+// to reach the same rule; the alternative was a second copy of the evaluation in package main.
+func (s *Server) ObservePosition(ctx context.Context, d protocol.Device, p protocol.Position) {
+	s.observeDevice(ctx, d, p)
+}
+
 // observeDevice evaluates one stored position against the company's zones and writes whatever
 // alert came out of it. It never fails a request: a position that was stored is stored, and a
 // problem with the zones is logged rather than turned into a device error.

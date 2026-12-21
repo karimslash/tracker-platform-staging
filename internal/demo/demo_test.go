@@ -226,3 +226,43 @@ func TestPurgeRefusesADeviceOutsideTheDemoBlock(t *testing.T) {
 		t.Fatalf("a refused purge still deleted rows: %d left", len(mem.Positions))
 	}
 }
+
+// Six vehicles on one route, not one dot with six plates.
+func TestDemoVehiclesAreNotTheSameDot(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	w, mem := newWriter(t, now, demoDevices())
+	if _, err := w.WriteOnce(context.Background()); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	positions := mem.Recent(10)
+	if len(positions) != 2 {
+		t.Fatalf("got %d positions, want one per device", len(positions))
+	}
+	seen := map[string]protocol.Position{}
+	for _, p := range positions {
+		seen[p.DeviceID] = p
+	}
+	a, b := seen["869999000000101"], seen["869999000000102"]
+	if a.Lat == b.Lat && a.Lon == b.Lon {
+		t.Fatal("both demo vehicles reported the same coordinate: the fleet is one dot")
+	}
+	if d := trip.DistanceM(a.Lat, a.Lon, b.Lat, b.Lon); d < 50 {
+		t.Fatalf("vehicles are %.0f m apart, want them spread along the route", d)
+	}
+}
+
+// The demo fleet has to reach the alert rule, or a zone drawn on the live demo never fires.
+func TestDemoPositionsReachTheObserver(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	w, _ := newWriter(t, now, demoDevices())
+	var seen []string
+	w.Observe = func(_ context.Context, d protocol.Device, p protocol.Position) {
+		seen = append(seen, d.IMEI)
+	}
+	if _, err := w.WriteOnce(context.Background()); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if len(seen) != 2 {
+		t.Fatalf("observer called %d times, want once per device: %v", len(seen), seen)
+	}
+}
